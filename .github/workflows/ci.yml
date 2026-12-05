@@ -239,6 +239,8 @@ jobs:
     permissions:
       contents: read
     env:
+      # A fatia Mac é um binário de distribuição: tirar a tabela de símbolos reduz o download.
+      CARGO_PROFILE_DIST_STRIP: symbols
       VPK: "1.2.161"
     steps:
       - uses: actions/checkout@v4
@@ -283,6 +285,9 @@ jobs:
           archs=$(lipo -archs publish/lamina-app)
           [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
           echo "universal contém: $archs"
+          for bin in target/aarch64-apple-darwin/dist/lamina-app target/x86_64-apple-darwin/dist/lamina-app; do
+            printf 'binário %s: %s bytes\n' "$bin" "$(stat -f%z "$bin")"
+          done
 
           pacote() {
             channel="$1"; entrada="$2"; destino="$3"
@@ -309,26 +314,32 @@ jobs:
             }
           done
 
+          falha=0
           for arch in arm64 x64; do
             channel="osx-$arch$suffix"
             zip=$(find releases -maxdepth 1 -type f -name '*Portable.zip' | grep -F "$channel" | head -n 1)
             [ -n "$zip" ] || { echo "Pacote portátil ausente para $channel"; exit 1; }
             bytes=$(stat -f%z "$zip")
             printf '%s: %s bytes\n' "$channel" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$bytes" -lt 30000000 ] || { echo "Pacote $channel passou da meta de 30 MB"; exit 1; }
+            if [ "$bytes" -ge 30000000 ]; then
+              echo "Pacote $channel passou da meta de 30 MB"
+              falha=1
+            fi
           done
+          [ "$falha" -eq 0 ] || exit 1
           (cd releases && shasum -a 256 *Portable.zip > SHA256SUMS && ls -la)
       - name: Testes do instalador e regressão do fallback beta
         run: cargo test --profile dist -p lamina-app --test ds_scripts
       - name: Fallback beta do pacote universal
         run: cargo test --profile dist -p lamina-app --test ma ma_b11_fallback_universal_beta
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: p4-pacotes-macos
           path: |
             releases/
             fumaca/album/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
 
   p4-fumaca-macos:
@@ -402,3 +413,4 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           rust-version: 1.99.0
+
