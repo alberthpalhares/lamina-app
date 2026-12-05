@@ -31,7 +31,13 @@ falha() {
 }
 
 case "$(uname -s)" in
-    Darwin) SISTEMA=mac; PADRAO='osx.*Portable\.zip$' ;;
+    Darwin)
+        case "$(uname -m)" in
+            arm64|aarch64) SISTEMA=mac; PADRAO='osx-arm64.*Portable\.zip$' ;;
+            x86_64) SISTEMA=mac; PADRAO='osx-x64.*Portable\.zip$' ;;
+            *) falha "Esta arquitetura do Mac não é suportada pelo Lamina (use Apple Silicon ou Intel de 64 bits)." ;;
+        esac
+        ;;
     Linux)
         [ "$(uname -m)" = "x86_64" ] || falha "Este sistema não é suportado pelo Lamina (no Linux, precisa ser de 64 bits x86)."
         SISTEMA=linux; PADRAO='\.AppImage$' ;;
@@ -88,6 +94,10 @@ baixa() {
 printf 'Baixando o Lamina…\n'
 baixa SHA256SUMS
 LINHA=$(grep -E "$PADRAO" "$TEMP/SHA256SUMS" | head -n 1) || true
+if [ -z "$LINHA" ] && [ "$SISTEMA" = mac ]; then
+    # Versões antigas só têm o pacote universal; novas publicam a arquitetura nativa.
+    LINHA=$(grep -E 'osx(-beta)?-Portable\.zip$' "$TEMP/SHA256SUMS" | head -n 1) || true
+fi
 [ -n "$LINHA" ] || falha "Não foi possível baixar o Lamina: a versão publicada não tem o pacote deste sistema."
 SOMA=$(printf '%s' "$LINHA" | awk '{print $1}')
 ARQUIVO=$(printf '%s' "$LINHA" | awk '{print $2}' | sed 's/^\*//')

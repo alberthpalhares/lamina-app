@@ -2,6 +2,8 @@
 //! personalizada (gravada no projeto). A montagem automática e a linha de comando continuam na
 //! ordem de captura (regra 12 do determinismo).
 
+use std::{borrow::Borrow, collections::HashMap};
+
 use lamina_core::{Photo, PhotoId};
 
 /// O critério de ordenação do painel de fotos.
@@ -32,18 +34,18 @@ impl SortBy {
 
 /// As fotos na ordem do critério. `custom` é a ordem personalizada do projeto (vazia se não há).
 /// Fotos sem o dado do critério vão para o fim, pela ordem de captura (regra 7).
-pub fn sorted<'a>(
-    photos: impl Iterator<Item = &'a Photo> + Clone,
+pub fn sorted<'a, P: Borrow<Photo> + 'a>(
+    photos: impl Iterator<Item = &'a P> + Clone,
     sort: SortBy,
     custom: &[PhotoId],
 ) -> Vec<&'a Photo> {
-    let mut list: Vec<&Photo> = photos.collect();
+    let mut list: Vec<&Photo> = photos.map(Borrow::borrow).collect();
     match sort {
         SortBy::Capture => {
             list.sort_by_key(|p| (p.taken_at.is_none(), p.taken_at, p.path.clone()));
         }
         SortBy::Name => {
-            list.sort_by_key(|p| {
+            list.sort_by_cached_key(|p| {
                 let name = p
                     .path
                     .file_name()
@@ -56,13 +58,13 @@ pub fn sorted<'a>(
         SortBy::Custom => {
             // A posição de cada foto na ordem personalizada; as que não estão nela vão para o
             // fim, pela ordem de captura.
-            let pos = |id: PhotoId| custom.iter().position(|c| *c == id);
-            list.sort_by_key(|p| {
-                (
-                    pos(p.id).is_none(),
-                    pos(p.id).unwrap_or(usize::MAX),
-                    p.taken_at,
-                )
+            let mut positions = HashMap::with_capacity(custom.len());
+            for (position, id) in custom.iter().copied().enumerate() {
+                positions.entry(id).or_insert(position);
+            }
+            list.sort_by_key(|p| match positions.get(&p.id) {
+                Some(position) => (false, *position, p.taken_at),
+                None => (true, usize::MAX, p.taken_at),
             });
         }
     }

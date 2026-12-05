@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use lamina_editor::updates::news::cover;
+use lamina_updates::news::cover;
 use slint::{ComponentHandle, Image, Model, Timer};
 
 use super::{SHOWN, Shown, rows};

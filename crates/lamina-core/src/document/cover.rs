@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Project, Spread};
+use super::{Project, Shared, Spread};
 use crate::{AlbumSpec, CoreError, DesignMode, Margins, Mm, RelRect};
 
 /// Espessura padrão de cada folha: lay-flat (regra 2).
@@ -218,6 +218,7 @@ impl Project {
     pub fn all_content(&self) -> impl Iterator<Item = &Spread> {
         self.spreads
             .iter()
+            .map(Shared::get)
             .chain(self.cover.as_ref().map(|c| &c.content))
     }
 
@@ -239,7 +240,7 @@ impl Project {
             spec: cover.measures.spec(&self.spec, self.page_count())?,
             gap: self.gap,
             photos: self.photos.clone(),
-            spreads: vec![cover.content.clone()],
+            spreads: vec![Shared::new(cover.content.clone())],
             photo_order: self.photo_order.clone(),
             cover: None,
             page_limits: self.page_limits,
@@ -261,7 +262,7 @@ impl Project {
         let (Some(cover), Some(content)) = (self.cover.as_mut(), canvas.spreads.pop()) else {
             return;
         };
-        cover.content = content;
+        cover.content = content.into_inner();
         // O que vale para o álbum todo volta também; a especificação e as lâminas, nunca.
         self.name = canvas.name;
         self.gap = canvas.gap;
@@ -277,7 +278,11 @@ impl Project {
     pub fn create_cover(&mut self, measures: CoverMeasures) -> Result<(), CoreError> {
         measures.validate()?;
         let id = self.add_spread();
-        let content = self.spreads.pop().filter(|s| s.id == id);
+        let content = self
+            .spreads
+            .pop()
+            .filter(|s| s.id == id)
+            .map(Shared::into_inner);
         let Some(content) = content else {
             return Err(CoreError::UnknownSpread(id));
         };

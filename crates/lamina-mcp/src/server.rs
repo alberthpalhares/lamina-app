@@ -4,8 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use lamina_agent::{Agent, ToolCall, ToolError, ToolReply, photographer, tools};
 use lamina_editor::Editor;
-use lamina_editor::agent::{Agent, ToolCall, ToolError, ToolReply, photographer, tools};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
     Implementation, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,

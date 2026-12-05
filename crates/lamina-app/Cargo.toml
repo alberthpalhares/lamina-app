@@ -16,6 +16,8 @@ filmagem = []
 [dependencies]
 lamina-core = { workspace = true }
 lamina-editor = { workspace = true }
+lamina-updates = { workspace = true }
+lamina-approval = { workspace = true }
 lamina-layout = { workspace = true }
 anyhow = { workspace = true }
 # `unstable-winit-030`: o evento da janela que recebe arquivos soltos de outro programa (spec IM,

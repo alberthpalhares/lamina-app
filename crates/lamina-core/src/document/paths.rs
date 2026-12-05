@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use super::{Photo, Project};
+use super::{Photo, Project, Shared};
 use crate::CoreError;
 
 /// Caminho de `target` visto de `base`, com `/` entre as partes (o mesmo texto abre no Windows,
@@ -108,7 +108,7 @@ impl Project {
     /// Troca o caminho de cada foto pelo relativo a `base` (a pasta onde o projeto será
     /// gravado); fotos sem caminho relativo seguro ficam com o absoluto.
     pub fn relativize(&mut self, base: &Path) {
-        for photo in &mut self.photos {
+        for photo in self.photos_mut() {
             if let Some(rel) = relative_path(base, &photo.path) {
                 photo.path = PathBuf::from(rel);
             }
@@ -124,7 +124,7 @@ impl Project {
     /// Resolve os caminhos relativos a partir de `base` (a pasta do arquivo do projeto); os
     /// absolutos ficam como estão.
     pub fn resolve_paths(&mut self, base: &Path) {
-        for photo in &mut self.photos {
+        for photo in self.photos_mut() {
             if photo.path.is_relative() {
                 photo.path = lexical_path(&base.join(&photo.path));
             }
@@ -138,7 +138,10 @@ impl Project {
 
     /// A primeira foto cujo arquivo não existe, segundo `exists` (quem chama olha o disco).
     pub fn missing_photo(&self, exists: impl Fn(&Path) -> bool) -> Option<&Photo> {
-        self.photos.iter().find(|p| !exists(&p.path))
+        self.photos
+            .iter()
+            .find(|p| !exists(&p.path))
+            .map(Shared::get)
     }
 }
 

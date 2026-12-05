@@ -95,10 +95,10 @@ fn fix_edges(project: &mut Project) -> Result<(), EditorError> {
 /// se deixou de ser ponta com página simples, é rearranjada com a 1ª opção do motor.
 pub fn append_spreads(
     project: &mut Project,
-    new: Vec<lamina_core::Spread>,
+    new: Vec<impl Into<lamina_core::Shared<lamina_core::Spread>>>,
 ) -> Result<(), EditorError> {
     let before = pages_by_id(project);
-    project.spreads.extend(new);
+    project.spreads.extend(new.into_iter().map(Into::into));
     clear_lost_marks(project);
     fix_changed(project, &before)
 }

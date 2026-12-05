@@ -12,6 +12,7 @@ use lamina_editor::editor::DoubleClick;
 use lamina_editor::motion::{Place, Transition};
 use lamina_editor::{
     Area, FrameKind, FrameView, frame_dpi_text, guarded, load_original, photo_extent, spread_view,
+    union_all,
 };
 use slint::{Model, Timer, TimerMode};
 
@@ -197,7 +198,7 @@ fn place_slots(app: &mut App, place: Place, frames: &[FrameView], data: &mut cra
             .filter_map(|f| frames.get(*f))
             .map(|f| f.rect)
             .collect();
-        boxed(crate::organize::union_all(&rects))
+        boxed(union_all(&rects))
     } else {
         rect(app.editor.selected_frame())
     };

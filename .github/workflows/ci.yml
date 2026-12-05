@@ -4,7 +4,8 @@ name: CI
 # público (lamina-app). Na branch `proxima` e em PR de fora, só Linux; Windows e macOS só à mão
 # (Actions → CI → Run workflow), antes de fechar um marco. O Windows também é coberto pelo
 # `cargo xtask verify` local, que roda antes de cada lote. A `main` só avança até uma `proxima`
-# verde, então não roda de novo (ADR 0015).
+# verde, então não roda de novo (ADR 0015). O job manual P4 só roda no espelho público e não cria
+# release; Actions permanece desativado no privado.
 on:
   push:
     branches: [proxima]
@@ -23,6 +24,10 @@ on:
         default: false
       mac_abrir:
         description: "Abrir no Mac: instalar em Aplicativos e abrir um .lamina pelo Finder (spec MA)"
+        type: boolean
+        default: false
+      p4_macos:
+        description: "P4: empacotar e testar canais universal, Apple Silicon e Intel"
         type: boolean
         default: false
 
@@ -222,6 +227,168 @@ jobs:
           # A pergunta apareceu e a resposta "Não salvar" seguiu pelo caminho do botão.
           [ "$(sed -n 1p "$relatorio")" = "pergunta: Salvar as alterações? → Não salvar" ]
           sed -n 2p "$relatorio" | grep -q '^aberto: .*fotos\.lamina'
+
+  # P4 (spec p4-historico-e-pacotes): valida pacotes sem criar ou publicar uma release.
+  # A construção ocorre uma vez em Apple Silicon; os instaladores universal e fino são então
+  # executados em runners ARM e Intel. Só fica disponível no espelho público e por ação manual.
+  p4_pacotes_macos:
+    name: P4 empacotamento (macOS ARM64)
+    if: ${{ !github.event.repository.private && github.event_name == 'workflow_dispatch' && inputs.p4_macos }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      VPK: "1.2.161"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Instalar targets Apple
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Compilar as duas arquiteturas
+        run: |
+          cargo build --profile dist -p lamina-app --target aarch64-apple-darwin
+          cargo build --profile dist -p lamina-app --target x86_64-apple-darwin
+          cargo build --profile dist -p lamina-cli
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Instalar o vpk
+        run: dotnet tool install -g vpk --version "$VPK"
+      - name: Montar e medir os três canais
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(cargo pkgid -p lamina-app | sed 's/.*[#@]//')
+          echo "VERSÃO: $VERSION"
+          suffix=""
+          case "$VERSION" in *-*) suffix="-beta" ;; esac
+          sed -e "s/@VERSAO@/$VERSION/" -e "s/@VERSAO_CURTA@/${VERSION%%-*}/" \
+            crates/lamina-app/dist/Info.plist > Info.plist
+          printf 'Validação local dos pacotes P4 (%s)\n' "$VERSION" > notas.md
+
+          cargo xtask fotos fumaca/fotos 8
+          cargo run --profile dist -q -p lamina-cli -- build fumaca/fotos --saida fumaca/album \
+            --laminas 2 --largura-cm 10 --altura-cm 10 --dpi 100
+
+          mkdir -p publish publish-arm64 publish-x64 releases
+          lipo -create -output publish/lamina-app \
+            target/aarch64-apple-darwin/dist/lamina-app target/x86_64-apple-darwin/dist/lamina-app
+          cp -r crates/lamina-app/exemplo publish/
+          cp target/aarch64-apple-darwin/dist/lamina-app publish-arm64/lamina-app
+          cp target/x86_64-apple-darwin/dist/lamina-app publish-x64/lamina-app
+          cp -r crates/lamina-app/exemplo publish-arm64/
+          cp -r crates/lamina-app/exemplo publish-x64/
+          archs=$(lipo -archs publish/lamina-app)
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+          echo "universal contém: $archs"
+
+          pacote() {
+            channel="$1"; entrada="$2"; destino="$3"
+            mkdir -p "$destino"
+            vpk pack -u Lamina -v "$VERSION" -p "$entrada" --packTitle Lamina \
+              --packAuthors "Equipe Lamina" --channel "$channel" --releaseNotes notas.md \
+              -o "$destino" --icon crates/lamina-app/icons/lamina.icns \
+              -e lamina-app --plist Info.plist
+            for pkg in "$destino"/*Setup.pkg; do
+              [ -f "$pkg" ] && sh crates/lamina-app/dist/ajustar-pkg.sh "$pkg"
+            done
+            find "$destino" -maxdepth 1 -type f \
+              \( -name '*Portable.zip' -o -name '*Setup.pkg' -o -name "releases.$channel.json" \) \
+              -exec cp {} releases/ \;
+          }
+
+          pacote "osx$suffix" publish work-universal
+          pacote "osx-arm64$suffix" publish-arm64 work-arm64
+          pacote "osx-x64$suffix" publish-x64 work-x64
+
+          for channel in "osx$suffix" "osx-arm64$suffix" "osx-x64$suffix"; do
+            [ -s "releases/releases.$channel.json" ] || {
+              echo "Feed Velopack ausente para $channel"; exit 1;
+            }
+          done
+
+          for arch in arm64 x64; do
+            channel="osx-$arch$suffix"
+            zip=$(find releases -maxdepth 1 -type f -name '*Portable.zip' | grep -F "$channel" | head -n 1)
+            [ -n "$zip" ] || { echo "Pacote portátil ausente para $channel"; exit 1; }
+            bytes=$(stat -f%z "$zip")
+            printf '%s: %s bytes\n' "$channel" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$bytes" -lt 30000000 ] || { echo "Pacote $channel passou da meta de 30 MB"; exit 1; }
+          done
+          (cd releases && shasum -a 256 *Portable.zip > SHA256SUMS && ls -la)
+      - name: Testes do instalador e regressão do fallback beta
+        run: cargo test --profile dist -p lamina-app --test ds_scripts
+      - name: Fallback beta do pacote universal
+        run: cargo test --profile dist -p lamina-app --test ma ma_b11_fallback_universal_beta
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p4-pacotes-macos
+          path: |
+            releases/
+            fumaca/album/
+          if-no-files-found: error
+          retention-days: 7
+
+  p4-fumaca-macos:
+    name: P4 fumaça (${{ matrix.arquitetura }})
+    needs: p4_pacotes_macos
+    if: ${{ !github.event.repository.private && github.event_name == 'workflow_dispatch' && inputs.p4_macos }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arquitetura: Apple Silicon
+            binario: arm64
+            canal: arm64
+          - runner: macos-15-intel
+            arquitetura: Intel
+            binario: x86_64
+            canal: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: p4-pacotes-macos
+          path: .
+      - name: Instalar e testar universal e canal fino
+        shell: bash
+        env:
+          APP_ARCH: ${{ matrix.binario }}
+          CHANNEL_ARCH: ${{ matrix.canal }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fonte-universal" "$RUNNER_TEMP/Apps-universal"
+          linha=$(grep -E 'osx(-beta)?-Portable\.zip$' releases/SHA256SUMS | head -n 1)
+          [ -n "$linha" ] || { echo "Asset universal ausente no feed de checksums"; exit 1; }
+          nome=$(printf '%s\n' "$linha" | awk '{print $2}' | sed 's/^\*//')
+          cp "releases/$nome" "$RUNNER_TEMP/fonte-universal/"
+          printf '%s\n' "$linha" > "$RUNNER_TEMP/fonte-universal/SHA256SUMS"
+          LAMINA_FONTE="$RUNNER_TEMP/fonte-universal" \
+            LAMINA_APLICATIVOS="$RUNNER_TEMP/Apps-universal" \
+            sh crates/lamina-app/dist/instalar.sh
+          universal="$RUNNER_TEMP/Apps-universal/Lamina.app/Contents/MacOS/lamina-app"
+          universal_archs=$(lipo -archs "$universal")
+          [[ " $universal_archs " == *" arm64 "* && " $universal_archs " == *" x86_64 "* ]]
+          "$universal" --verificar "$PWD/fumaca/album/fotos.lamina"
+          "$universal" --verificar exemplo
+
+          mkdir -p "$RUNNER_TEMP/Apps-fino"
+          LAMINA_FONTE="$PWD/releases" \
+            LAMINA_APLICATIVOS="$RUNNER_TEMP/Apps-fino" \
+            sh crates/lamina-app/dist/instalar.sh
+          fino="$RUNNER_TEMP/Apps-fino/Lamina.app/Contents/MacOS/lamina-app"
+          fino_archs=$(lipo -archs "$fino")
+          [ "$fino_archs" = "$APP_ARCH" ]
+          grep -E "osx-$CHANNEL_ARCH(-beta)?-Portable\.zip$" releases/SHA256SUMS
+          "$fino" --verificar "$PWD/fumaca/album/fotos.lamina"
+          "$fino" --verificar exemplo
 
   licencas:
     name: Licenças e avisos de segurança

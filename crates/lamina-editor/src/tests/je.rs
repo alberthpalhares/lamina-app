@@ -8,7 +8,7 @@ use lamina_core::FrameContent;
 use super::tl_common::{editor_at, three_spreads};
 use crate::{
     Area, BAR_COMMANDS, Command, Editor, FrameKind, Install, Key, Menu, STRIPS_UNREADABLE,
-    STRIPS_VERSION, Shortcut, Strips, StripsStore, UpdatesStore, bar_tip, spread_view,
+    STRIPS_VERSION, Shortcut, Strips, StripsStore, bar_tip, spread_view,
 };
 
 fn json(file: &Path) -> serde_json::Value {
@@ -75,8 +75,7 @@ fn je_b1_o_quadro_vazio_chega_a_tela_como_vazio() {
 fn je_b3_instalacao_nova_comeca_com_o_painel_oculto() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("config").join("janela.json");
-    let updates = UpdatesStore::load(&dir.path().join("config").join("atualizacoes.json"));
-    let install = Install::from_last_version(updates.prefs.last_version.as_deref());
+    let install = Install::from_last_version(None);
     assert_eq!(install, Install::New);
     let mut editor = editor_at(three_spreads(), 0);
     editor.set_strips(StripsStore::load_for(&file, install));
@@ -95,10 +94,7 @@ fn je_b3_instalacao_nova_comeca_com_o_painel_oculto() {
 #[test]
 fn je_b4_quem_ja_usa_fica_como_estava() {
     let dir = tempfile::tempdir().unwrap();
-    let updates_file = dir.path().join("atualizacoes.json");
-    std::fs::write(&updates_file, r#"{"ultima_versao": "0.1.0-beta.4"}"#).unwrap();
-    let last = UpdatesStore::load(&updates_file).prefs.last_version;
-    let install = Install::from_last_version(last.as_deref());
+    let install = Install::from_last_version(Some("0.1.0-beta.4"));
     assert_eq!(install, Install::Existing);
     let cases = [
         (Some(r#"{"laminas": true, "painel": false}"#), false),

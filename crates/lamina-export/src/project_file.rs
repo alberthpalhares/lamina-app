@@ -48,7 +48,7 @@ pub fn save_project(
         reason,
     };
     let mut saved = project.clone();
-    for photo in &mut saved.photos {
+    for photo in saved.photos_mut() {
         photo.path = absolute(&photo.path);
     }
     saved.relativize(&absolute(folder));

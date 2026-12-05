@@ -50,87 +50,35 @@ fn name_save(app: &mut App) {
 }
 
 /// As linhas do painel de gerenciamento, filtradas pela busca (spec RM, seção 3).
+///
+/// A decisão da lista (busca, ordenação, agrupamento, marcação de favorito) é do editor:
+/// [`lamina_editor::model_rows`]. Aqui fica só a conversão para os tipos da tela
+/// (auditoria de 2026-11-11, A2).
 fn rows(app: &App, search: &str) -> Vec<ModelRow> {
-    let editor = &app.editor;
-    let needle = search.trim().to_lowercase();
     // Os retângulos dos quadros viram a miniatura (frações do corte).
     // As frações do corte cabem em f32 com folga (miniatura de 56 px).
     #[allow(clippy::cast_possible_truncation)]
-    let boxes_of = |slots: &[lamina_layout::ModelSlot]| -> Vec<ModelBox> {
-        slots
+    let boxes_of = |rects: &[lamina_core::RelRect]| -> Vec<ModelBox> {
+        rects
             .iter()
-            .map(|s| ModelBox {
-                x: s.rect.x() as f32,
-                y: s.rect.y() as f32,
-                w: s.rect.width() as f32,
-                h: s.rect.height() as f32,
+            .map(|r| ModelBox {
+                x: r.x() as f32,
+                y: r.y() as f32,
+                w: r.width() as f32,
+                h: r.height() as f32,
             })
             .collect()
     };
-    let mut mine: Vec<(usize, String, Vec<ModelBox>)> = editor
-        .models()
-        .iter()
-        .map(|m| (m.slots.len(), m.name.clone(), boxes_of(&m.slots)))
-        .collect();
-    mine.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut factory: Vec<(usize, String, bool, Vec<ModelBox>)> =
-        lamina_layout::factory::factory_models_all()
-            .into_iter()
-            .map(|m| {
-                let hidden = editor
-                    .preferences()
-                    .hidden
-                    .contains(&lamina_layout::model_key(&m.name, false, true));
-                (m.slots.len(), m.name, hidden, boxes_of(&m.slots))
-            })
-            .filter(|(_, _, hidden, _)| !hidden)
-            .collect();
-    factory.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut out: Vec<ModelRow> = Vec::new();
-    let mut last_group = 0;
-    let mut push =
-        |group: usize, name: &str, factory: bool, favorite: bool, boxes: Vec<ModelBox>| {
-            let group_title = if group != last_group {
-                format!("{group} {}", if group == 1 { "foto" } else { "fotos" })
-            } else {
-                String::new()
-            };
-            last_group = group;
-            out.push(ModelRow {
-                heading: group_title.into(),
-                name: name.into(),
-                factory,
-                favorite,
-                boxes: model(boxes),
-            });
-        };
-    for (group, name, boxes) in mine {
-        if needle.is_empty() || name.to_lowercase().contains(&needle) || needle == group.to_string()
-        {
-            let key = lamina_layout::model_key(&name, false, false);
-            push(
-                group,
-                &name,
-                false,
-                editor.preferences().favorites.contains(&key),
-                boxes,
-            );
-        }
-    }
-    for (group, name, _, boxes) in factory {
-        if needle.is_empty() || name.to_lowercase().contains(&needle) || needle == group.to_string()
-        {
-            let key = lamina_layout::model_key(&name, false, true);
-            push(
-                group,
-                &name,
-                true,
-                editor.preferences().favorites.contains(&key),
-                boxes,
-            );
-        }
-    }
-    out
+    lamina_editor::model_rows(&app.editor, search)
+        .into_iter()
+        .map(|row| ModelRow {
+            heading: row.group_title.into(),
+            name: row.name.into(),
+            factory: row.factory,
+            favorite: row.favorite,
+            boxes: model(boxes_of(&row.rects)),
+        })
+        .collect()
 }
 
 fn refresh_manage(app: &App) {

@@ -1,7 +1,7 @@
 //! A vitrine do repositório público (spec VP): os links de baixar do README seguem a versão, as
 //! notas da versão mostram as ilustrações e a mídia do README e do site fica leve.
 
-use lamina_editor::updates::news::video_address;
+use lamina_updates::news::video_address;
 
 use crate::versao::REPO;
 
@@ -197,7 +197,7 @@ mod tests {
         );
         assert_eq!(out.matches("Assistir ao vídeo").count(), 1, "{out}");
         // O texto da seção, que vai para as notas e para o Velopack (NV-B7), continua igual.
-        let section = lamina_editor::updates::news::section_text(&notes, "1.0.0").unwrap();
+        let section = lamina_updates::news::section_text(&notes, "1.0.0").unwrap();
         assert!(!section.contains("Assistir ao vídeo"));
         assert!(section.contains(&format!("video: {video} -->")));
     }

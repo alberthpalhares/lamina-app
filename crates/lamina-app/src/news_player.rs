@@ -1,11 +1,11 @@
 //! Toca a animação de uma novidade na própria capa, com um clique (spec PV, regra 9). O que cada
-//! quadro mostra e quando o laço volta sai do `lamina_editor::updates::news::Animation`; aqui só o
+//! quadro mostra e quando o laço volta sai do `lamina_updates::news::Animation`; aqui só o
 //! temporizador e a troca da imagem na janela.
 
 use std::cell::RefCell;
 use std::time::Duration;
 
-use lamina_editor::updates::news::{Animation, Illustration};
+use lamina_updates::news::{Animation, Illustration};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::{AppWindow, NewsUi};
@@ -26,12 +26,17 @@ thread_local! {
 /// A imagem da janela a partir de um quadro decodificado. Uma cópia só, de bytes: a cópia pixel a
 /// pixel levava ~8 ms por quadro no Lamina compilado em debug.
 pub fn image(picture: &Illustration) -> Image {
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(picture.width, picture.height);
+    rgba_image(picture.width, picture.height, &picture.rgba)
+}
+
+/// Converte uma miniatura RGBA do editor para a imagem da janela.
+pub fn rgba_image(width: u32, height: u32, rgba: &[u8]) -> Image {
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let bytes = buffer.make_mut_bytes();
-    if bytes.len() != picture.rgba.len() {
+    if bytes.len() != rgba.len() {
         return Image::default();
     }
-    bytes.copy_from_slice(&picture.rgba);
+    bytes.copy_from_slice(rgba);
     Image::from_rgba8(buffer)
 }
 

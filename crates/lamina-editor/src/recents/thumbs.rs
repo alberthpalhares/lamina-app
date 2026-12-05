@@ -12,7 +12,6 @@ use lamina_render::{PhotoSource, RenderTarget};
 
 use super::{BIG_THUMB_END, RESUME_SIDE};
 use crate::Cache;
-use crate::updates::news::{Illustration, illustration};
 
 /// 320 px no lado maior.
 pub const THUMB_SIDE: u32 = 320;
@@ -150,22 +149,24 @@ fn write_image(project: &Project, cache: &Cache, target: &Path, side: u32) -> Re
 
 /// Lê a miniatura do disco: a janela não pode guardar a imagem só pelo caminho, senão o cartão
 /// continua com a miniatura de antes depois de salvar. `None` sem miniatura.
-pub fn read_thumbnail(path: &Path) -> Option<Illustration> {
-    illustration(&std::fs::read(path).ok()?)
+pub fn read_thumbnail(path: &Path) -> Option<RgbaImage> {
+    image::load_from_memory(&std::fs::read(path).ok()?)
+        .ok()
+        .map(|image| image.into_rgba8())
 }
 
 /// As miniaturas já lidas, pelo caminho e pela data do arquivo (regra 5, correção de 2026-10-27):
 /// montar a tela de novo (cada tecla da busca) só relê o PNG que mudou no disco.
 #[derive(Debug, Default)]
 pub struct ThumbCache {
-    seen: HashMap<PathBuf, (SystemTime, Option<Illustration>)>,
+    seen: HashMap<PathBuf, (SystemTime, Option<RgbaImage>)>,
     /// Quantas vezes um PNG foi lido do disco (para os testes).
     pub reads: usize,
 }
 
 impl ThumbCache {
     /// A miniatura em `path`: a guardada, se a data do arquivo não mudou; senão, lida de novo.
-    pub fn get(&mut self, path: &Path) -> Option<Illustration> {
+    pub fn get(&mut self, path: &Path) -> Option<RgbaImage> {
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
         if let Some((when, picture)) = self.seen.get(path)
             && *when == modified

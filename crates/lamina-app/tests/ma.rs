@@ -328,3 +328,52 @@ fn ma_b10_instalar_pelo_terminal_no_mac() {
         "{text}"
     );
 }
+
+/// MA-B11: instalações Mac antigas também encontram o pacote universal no canal beta `osx-beta`.
+#[cfg(target_os = "macos")]
+#[test]
+fn ma_b11_fallback_universal_beta() {
+    let (release, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mount = release.path().join("monta/Lamina.app/Contents/MacOS");
+    std::fs::create_dir_all(&mount).unwrap();
+    std::fs::write(mount.join("lamina-app"), b"#!/bin/sh\necho lamina\n").unwrap();
+    let zip = release.path().join("Lamina-osx-beta-Portable.zip");
+    let ok = Command::new("ditto")
+        .args(["-c", "-k", "--keepParent"])
+        .arg(release.path().join("monta/Lamina.app"))
+        .arg(&zip)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let sum = Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(&zip)
+        .output()
+        .unwrap();
+    let sum = String::from_utf8(sum.stdout).unwrap();
+    let sum = sum.split_whitespace().next().unwrap();
+    std::fs::write(
+        release.path().join("SHA256SUMS"),
+        format!("{sum}  Lamina-osx-beta-Portable.zip\n"),
+    )
+    .unwrap();
+
+    let apps = home.path().join("Applications");
+    let out = Command::new("sh")
+        .arg(format!("{DIR}/dist/instalar.sh"))
+        .env("LAMINA_FONTE", release.path())
+        .env("LAMINA_APLICATIVOS", &apps)
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    assert!(
+        apps.join("Lamina.app/Contents/MacOS/lamina-app").exists(),
+        "{text}"
+    );
+}

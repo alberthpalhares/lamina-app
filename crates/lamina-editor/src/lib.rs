@@ -26,7 +26,7 @@
 //! - [`exporting`]: exportar pela janela, com a pré-impressão antes (spec EI).
 //! - [`relink`]: reencontrar fotos que mudaram de pasta (spec EI).
 //! - [`screens`]: as imagens de tela na memória, só da lâmina atual e das vizinhas.
-//! - [`agent`]: o controle por IA, as ferramentas que o servidor MCP oferece (spec IA).
+//! - [`agent_api`]: a fachada estreita usada pelo domínio de ferramentas de IA (spec A3).
 //! - [`human`]: cada erro dito ao fotógrafo, com o que fazer e o detalhe (spec EH).
 //! - [`importing`]: fotos entrando num álbum aberto (spec IM).
 //! - [`error_log`] e [`feedback`]: o registro de erros e o formulário de sugestões (spec SR).
@@ -35,12 +35,10 @@
 //! - [`roll_image`]: a imagem de cada lâmina do rolo, só com fotos do cache (spec RL).
 
 pub mod adjusted;
-pub mod agent;
+pub mod agent_api;
 pub mod album;
 pub mod appearance;
 mod applying;
-mod approval_form;
-pub mod approval_store;
 pub mod arrange;
 pub mod backup;
 pub mod bar_tips;
@@ -86,7 +84,11 @@ pub mod organize_bar;
 pub mod page_meter;
 pub mod palette_tips;
 pub mod panel_width;
+pub mod pending;
 pub mod photo_grid;
+pub use pending::Pending;
+pub mod photo_browser;
+pub mod photo_reveal;
 pub mod photos;
 pub mod prefs_store;
 pub mod preset_names;
@@ -117,7 +119,6 @@ pub mod suggestions;
 pub mod text;
 pub mod text_scale;
 pub mod thumbs;
-pub mod updates;
 pub mod view;
 pub mod window_look;
 
@@ -129,14 +130,10 @@ pub use album::{
     Imported, NewAlbum, SpecFields, Step, check_spreads, count_photos, create_album, folder_name,
     import_project, project_from, suggestion, suggestion_for, suggestion_text, suggestion_within,
 };
-pub use approval_form::{
-    ApprovalCheck, ApprovalForm, ApprovalProblems, approval_finished, approval_progress,
-    approval_replace, generate_approval,
-};
-pub use approval_store::{APPROVAL_FILE, ApprovalStore, PhotographerData};
 pub use bar_tips::{BAR_COMMANDS, bar_tip};
 pub use cache::Cache;
 pub use commands::{Command, Menu};
+pub use editor::models::{ModelRowInfo, model_rows};
 pub use editor::{
     CrossTarget, DropPlace, Editor, LEARNED_QUESTION, LEARNED_QUESTION_DETAIL, Leave,
     MAX_ALBUM_NAME, NOTHING_LEARNED, Panel, TextChange, clean_album_name,
@@ -187,7 +184,7 @@ pub use text::{
     score_text,
 };
 pub use thumbs::{THUMBS_KEPT, ThumbList, ThumbOrders, ThumbPlan};
-pub use updates::{UPDATES_FILE, Updates, UpdatesStore};
 pub use view::{
     Area, FrameKind, FrameView, PxRect, SpreadView, frame_at, layers, photo_extent, spread_view,
+    union_all,
 };

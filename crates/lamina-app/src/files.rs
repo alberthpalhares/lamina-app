@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lamina_editor::{Human, HumanMessage, Leave};
+use lamina_editor::{Human, HumanMessage, Leave, Session, guarded};
 use slint::ComponentHandle;
 
 use crate::state::{App, Pending};
@@ -163,14 +163,113 @@ fn open(app: &mut App) {
 
 /// Abre `file`; se não der, mostra o erro e o projeto anterior continua aberto.
 pub fn open_file(app: &mut App, file: &Path) {
-    match app.editor.open(file) {
-        Ok(()) => {
+    let request = app.open_generation.next();
+    let file = file.to_path_buf();
+    if let Some(w) = app.window.upgrade() {
+        w.set_busy_text("Abrindo álbum…".into());
+        w.invoke_focus_main();
+    }
+    app.editor.set_busy(true);
+    let tx = app.tx.clone();
+    std::thread::spawn(move || {
+        let result = load_session(&file);
+        let _ = tx.send(crate::state::Msg::Opened { request, result });
+    });
+}
+
+/// Abre o arquivo numa linha separada. `guarded` transforma um pânico inesperado em mensagem.
+fn load_session(file: &Path) -> Result<Session, HumanMessage> {
+    guarded(|| Session::open(file).map_err(|error| error.human())).and_then(|result| result)
+}
+
+/// Conclui apenas a abertura mais recente; uma resposta antiga não substitui outro álbum.
+pub(crate) fn opened(app: &mut App, request: u64, result: Result<Session, HumanMessage>) {
+    if !app.open_generation.is_current(request) {
+        return;
+    }
+    app.editor.set_busy(false);
+    if let Some(w) = app.window.upgrade() {
+        w.set_busy_text("".into());
+        w.invoke_focus_main();
+    }
+    match result {
+        Ok(session) => {
+            app.editor.open_session(session);
             app.project_changed();
             crate::relink::near(app);
             // Um álbum que nunca foi salvo por esta versão também ganha a miniatura (TI-B18).
             crate::recents::thumbnail(app);
             crate::recents::refresh(app);
+            crate::opened::report_opened(app);
         }
-        Err(e) => show_error(app, &e.human()),
+        Err(error) => {
+            show_error(app, &error);
+            crate::opened::report_failed();
+        }
+    }
+}
+
+/// Abertura síncrona para os testes de interface e filmagens controladas.
+#[cfg(any(test, feature = "filmagem"))]
+pub(crate) fn open_file_sync(app: &mut App, file: &Path) {
+    match app.editor.open(file) {
+        Ok(()) => {
+            app.project_changed();
+            crate::relink::near(app);
+            crate::recents::thumbnail(app);
+            crate::recents::refresh(app);
+        }
+        Err(error) => show_error(app, &error.human()),
+    }
+}
+
+/// Uma geração por abertura: descarta os resultados de pedidos que ficaram para trás.
+#[derive(Debug, Default)]
+pub(crate) struct OpenGeneration(u64);
+
+impl OpenGeneration {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(1);
+        if self.0 == 0 {
+            self.0 = 1;
+        }
+        self.0
+    }
+
+    const fn is_current(&self, request: u64) -> bool {
+        self.0 == request
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OpenGeneration;
+
+    #[test]
+    fn p2_b2_resposta_de_abertura_antiga_nao_substitui_a_nova() {
+        let mut generation = OpenGeneration::default();
+        let first = generation.next();
+        let second = generation.next();
+
+        assert!(!generation.is_current(first));
+        assert!(generation.is_current(second));
+    }
+
+    #[test]
+    fn p2_b1_sessao_pode_ser_lida_fora_da_thread_da_janela() {
+        let file = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("exemplo")
+            .join("exemplo.lamina");
+        let expected = file.clone();
+        let session = std::thread::spawn(move || super::load_session(&file))
+            .join()
+            .expect("o trabalhador deve terminar");
+
+        assert_eq!(
+            session
+                .ok()
+                .and_then(|session| session.file().map(std::path::Path::to_path_buf)),
+            Some(expected)
+        );
     }
 }

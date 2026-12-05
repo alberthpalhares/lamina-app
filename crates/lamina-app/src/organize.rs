@@ -8,7 +8,7 @@ use std::rc::Rc;
 use lamina_editor::editor::{Field, PaletteTool};
 use lamina_editor::marks::mark_views;
 use lamina_editor::rulers::{Tick, rulers};
-use lamina_editor::{Area, Command, PxRect, spread_view};
+use lamina_editor::{Area, Command, PxRect, spread_view, union_all};
 use slint::ComponentHandle;
 
 use crate::convert::{boxed, model};
@@ -182,7 +182,7 @@ pub fn refresh(app: &App) {
     ui.set_title(app.editor.organize_title().into());
     ui.set_count(app.editor.selection_text().into());
     let rects = selected_rects(app);
-    let group = rects.iter().copied().reduce(union);
+    let group = (!rects.is_empty()).then(|| union_all(&rects));
     ui.set_has_group(rects.len() > 1);
     ui.set_group(group.map(boxed).unwrap_or_default());
     ui.set_boxes(model(rects.into_iter().map(boxed).collect()));
@@ -250,21 +250,6 @@ fn selected_rects(app: &App) -> Vec<PxRect> {
         .into_iter()
         .filter_map(|f| view.frames.get(f).map(|v| v.rect))
         .collect()
-}
-
-/// A caixa que envolve os retângulos (vazia sem nenhum).
-pub fn union_all(rects: &[PxRect]) -> PxRect {
-    rects.iter().copied().reduce(union).unwrap_or_default()
-}
-
-fn union(a: PxRect, b: PxRect) -> PxRect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    PxRect {
-        x,
-        y,
-        width: (a.x + a.width).max(b.x + b.width) - x,
-        height: (a.y + a.height).max(b.y + b.height) - y,
-    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! Os botões e a lista da página ligados ao Rust, e o que fechar solta.
 
-use lamina_editor::updates::news::NewsFilter;
+use lamina_updates::news::NewsFilter;
 use slint::{ComponentHandle, ModelRc};
 
 use super::{SHOWN, Shown, covers, refresh, rows, use_page};

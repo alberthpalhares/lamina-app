@@ -36,7 +36,7 @@ pub(super) fn session(size: (u32, u32), dir: &Path, album: Option<&Path>) -> (Sc
     crate::connect(&screen.app, &app);
     app.borrow_mut().refresh_all();
     if let Some(album) = album {
-        crate::files::open_file(&mut app.borrow_mut(), album);
+        crate::files::open_file_sync(&mut app.borrow_mut(), album);
     }
     mailbox::install(rx, &app);
     (screen, app)

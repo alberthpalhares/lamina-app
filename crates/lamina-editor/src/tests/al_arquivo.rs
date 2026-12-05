@@ -340,9 +340,9 @@ fn al_b26_a_ia_nao_le_o_arquivo() {
     let editor = Editor::new();
     assert!(editor.learned().is_empty());
     let agent = [
-        include_str!("../agent/mod.rs"),
-        include_str!("../agent/layout.rs"),
-        include_str!("../agent/album.rs"),
+        include_str!("../../../lamina-agent/src/agent/mod.rs"),
+        include_str!("../../../lamina-agent/src/agent/layout.rs"),
+        include_str!("../../../lamina-agent/src/agent/album.rs"),
     ];
     for source in agent {
         assert!(!source.contains("LearnedStore") && !source.contains("LEARNED_FILE"));

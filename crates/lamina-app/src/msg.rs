@@ -4,13 +4,18 @@
 use std::path::PathBuf;
 
 use lamina_core::{PhotoId, Project};
-use lamina_editor::{Found, HumanMessage, Step};
+use lamina_editor::{Found, HumanMessage, Session, Step};
 
 /// Mensagens do trabalho em segundo plano para a linha da janela.
 #[derive(Debug)]
 pub enum Msg {
     Step(Step),
     Album(Result<(Project, usize), HumanMessage>),
+    /// Abertura de álbum concluída fora da linha da janela.
+    Opened {
+        request: u64,
+        result: Result<Session, HumanMessage>,
+    },
     ImagesReady,
     /// O que o sistema diz do movimento (spec AJ, regra 18); `None` = sem resposta.
     SystemMotion(Option<bool>),
@@ -53,7 +58,7 @@ pub enum Msg {
         result: Result<lamina_editor::Located, HumanMessage>,
     },
     /// A resposta de uma checagem ou download da atualização (spec DS).
-    Update(lamina_editor::updates::Outcome),
+    Update(lamina_updates::Outcome),
     /// Uma tarefa em segundo plano entrou em pânico (spec EH, regra 6): a janela se libera.
     Failed(HumanMessage),
     /// Os recentes cujo arquivo sumiu e a miniatura gravada (spec TI, regras 4 e 5).

@@ -59,6 +59,19 @@ impl<K: Eq + Hash + Clone, V: Clone> ByteCache<K, V> {
         }
     }
 
+    /// Mantém só as entradas aceitas por `keep`, atualizando a conta de bytes.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        let mut removed = 0;
+        self.slots.retain(|key, slot| {
+            let kept = keep(key, &slot.value);
+            if !kept {
+                removed += slot.bytes;
+            }
+            kept
+        });
+        self.bytes -= removed;
+    }
+
     fn remove_oldest(&mut self) {
         let oldest = self.slots.iter().min_by_key(|(_, slot)| slot.used);
         if let Some(key) = oldest.map(|(key, _)| key.clone()) {
@@ -119,5 +132,22 @@ mod tests {
         assert_eq!(cache.bytes(), 7);
         cache.clear();
         assert_eq!((cache.len(), cache.bytes()), (0, 0));
+    }
+
+    #[test]
+    fn p1_b1_cache_ajustado_limita_bytes_e_retem_quadros() {
+        let mut cache = ByteCache::new(96);
+        cache.insert(1, "quadro visível", 48);
+        cache.insert(2, "quadro anterior", 40);
+        cache.retain(|id, _| *id == 1);
+        assert_eq!((cache.len(), cache.bytes()), (1, 48));
+        assert_eq!(cache.get(&2), None);
+
+        cache.insert(3, "outro quadro", 56);
+        assert_eq!(cache.bytes(), 56, "o item menos usado saiu");
+        assert_eq!(cache.get(&1), None);
+        cache.insert(4, "imagem acima do teto", 97);
+        assert_eq!(cache.bytes(), 56);
+        assert_eq!(cache.get(&4), None);
     }
 }

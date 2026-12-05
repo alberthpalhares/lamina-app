@@ -67,8 +67,11 @@ pub(super) fn steps(editor: &Editor) -> Vec<String> {
 /// A lâmina atual como a janela mostra e como está na sessão.
 fn view_and_real(editor: &Editor) -> (Spread, Spread) {
     let i = editor.session().unwrap().current();
-    let view = editor.view_project().unwrap().spreads[i].clone();
-    (view, editor.session().unwrap().project().spreads[i].clone())
+    let view = editor.view_project().unwrap().spreads[i].get().clone();
+    (
+        view,
+        editor.session().unwrap().project().spreads[i].get().clone(),
+    )
 }
 
 /// A lâmina atual com a opção `i` aplicada, como o clique deixaria.
@@ -78,6 +81,7 @@ fn clicked(editor: &Editor, i: usize) -> Spread {
         .preview(&editor.panel(Part::Spread), i)
         .unwrap()
         .spreads[index]
+        .get()
         .clone()
 }
 
@@ -185,8 +189,8 @@ fn fl_b3_a_previa_nao_grava_nada() {
     assert_eq!(editor.band().hover, Some(4));
     let view = editor.view_project().unwrap().into_owned();
     assert_eq!(
-        view.spreads[1],
-        clicked(&editor, 4),
+        view.spreads[1].get(),
+        &clicked(&editor, 4),
         "os quadros da opção 5"
     );
     assert_ne!(view.spreads[1], before.spreads[1]);

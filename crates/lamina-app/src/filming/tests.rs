@@ -8,10 +8,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use lamina_core::testing::budget;
 use lamina_editor::filming::{FilmError, KEYS, Scene, Script};
-use lamina_editor::{Cache, Editor};
+use lamina_editor::{Cache, Command, Editor};
 use slint::{ComponentHandle, Rgb8Pixel, Timer};
 
 use super::film::{Film, hold_until, key_text};
@@ -329,3 +330,6 @@ fn fi_b1_as_teclas_do_roteiro_viram_teclas_do_slint() {
     assert_eq!(key_text("Space"), " ");
     assert_eq!(key_text("t"), "t");
 }
+
+#[path = "tests/p0.rs"]
+mod p0;

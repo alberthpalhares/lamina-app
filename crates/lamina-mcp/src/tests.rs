@@ -1,12 +1,12 @@
 //! Cenários da spec IA que passam pelo protocolo, com um cliente MCP ligado ao servidor no mesmo
 //! processo: IA-B17 (ferramentas, imagem e erro), IA-B19 (recursos e prompts) e a parte de IA-B3
-//! que é dos recursos. Os demais moram no `lamina-editor`; o IA-B18, nos testes do `lamina`.
+//! que é dos recursos. Os demais moram no `lamina-agent`; o IA-B18, nos testes do `lamina`.
 
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use image::{Rgb, RgbImage};
-use lamina_editor::agent::{Agent, AgentOptions, tools};
+use lamina_agent::{Agent, AgentOptions, tools};
 use lamina_editor::{Cache, Command, Editor, builtin_presets};
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, GetPromptRequestParams, ReadResourceRequestParams,
@@ -80,10 +80,15 @@ async fn ia_b17_o_protocolo() {
     let names: Vec<&str> = listed.iter().map(|t| t.name.as_ref()).collect();
     let expected: Vec<&str> = tools().iter().map(|t| t.name).collect();
     assert_eq!(names, expected);
-    assert!(
+    assert_eq!(
         listed
             .iter()
-            .all(|t| t.input_schema.get("type") == Some(&json!("object")))
+            .map(|tool| serde_json::to_value(tool.input_schema.as_ref()).unwrap())
+            .collect::<Vec<_>>(),
+        tools()
+            .iter()
+            .map(|tool| tool.schema.clone())
+            .collect::<Vec<_>>()
     );
 
     with_album(&client, dir.path()).await;
@@ -117,6 +122,24 @@ async fn ia_b17_o_protocolo() {
         panic!("parâmetro errado devia ser erro de protocolo");
     };
     assert!(bad.to_string().contains("lamna"), "{bad}");
+}
+
+#[tokio::test]
+async fn ag_b5_servidor_segue_apos_erro() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = connect(dir.path(), false).await;
+    with_album(&client, dir.path()).await;
+
+    let refused = call(&client, "ver_lamina", json!({ "lamina": 99 })).await;
+    assert_eq!(refused.is_error, Some(true));
+    assert_eq!(
+        text(&refused, 0),
+        "O álbum tem 2 lâminas; não existe a lâmina 99."
+    );
+
+    let summary = call(&client, "resumo_do_album", json!({})).await;
+    assert_eq!(summary.is_error, Some(false));
+    assert!(text(&summary, 0).contains("2 lâminas"));
 }
 
 #[tokio::test]

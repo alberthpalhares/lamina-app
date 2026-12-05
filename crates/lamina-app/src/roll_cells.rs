@@ -1,21 +1,18 @@
-//! As linhas do rolo na janela e a porta dos envios (spec RL, regra 9; resultado do G0): só as
-//! lâminas à vista e uma de cada lado ficam no modelo (a linha sai quando passa de duas), e no
-//! máximo uma coluna de imagem nova entra por quadro desenhado. A coluna à vista sem imagem vem
-//! primeiro; sem nenhuma, uma de fora da vista sobe antes de aparecer (e é devolvida se surgir uma
-//! à vista). O envio só conta como feito quando sai num quadro com a coluna à vista.
+//! As linhas do rolo na janela (spec RL, regra 9; resultado do G0): o modelo Slint e a execução
+//! das decisões da política do editor (`motion::RollColumns`). A política — que linhas ficam, qual
+//! coluna sobe neste quadro, qual é devolvida — é do editor (spec A2, bloco 4); aqui ficam o
+//! `VecModel`, as imagens e o aviso de cada lâmina.
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use lamina_core::SpreadId;
+use lamina_editor::motion::{ColumnStep, PendingColumn, RollColumns, StoredImage};
 use slint::{Image, Model, VecModel};
 
 use crate::RollCell;
 use crate::images::Pixels;
-
-/// Até quantas colunas uma imagem tem (2.048 px em colunas de 350).
-pub const MAX_COLUMNS: usize = 6;
 
 /// Uma imagem guardada: a chave (revisão, nível e largura) e as colunas.
 #[derive(Debug, Clone)]
@@ -24,29 +21,10 @@ pub struct Stored {
     pub columns: Vec<Pixels>,
 }
 
-/// O envio de uma coluna que ainda não saiu num quadro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Pending {
-    spread: SpreadId,
-    column: usize,
-    offscreen: bool,
-}
-
-/// O que uma linha do modelo mostra, do lado do Rust.
-#[derive(Debug, Clone)]
-struct Row {
-    index: usize,
-    spread: SpreadId,
-    columns: [Option<(u64, u8, u32)>; MAX_COLUMNS],
-}
-
-/// O modelo do rolo e o que cada coluna já recebeu.
+/// O modelo do rolo na janela: a política do editor decide, este executa no `VecModel`.
 pub struct Cells {
     model: Rc<VecModel<RollCell>>,
-    rows: Vec<Row>,
-    pending: Option<Pending>,
-    /// As lâminas que seguram textura: as visíveis ±1 (regra 9).
-    want: Option<RangeInclusive<usize>>,
+    policy: RollColumns,
     version: i32,
     /// Quantas colunas subiram (para o `LAMINA_TEMPOS`).
     pub uploads: usize,
@@ -56,9 +34,7 @@ impl Cells {
     pub fn new() -> Self {
         Cells {
             model: Rc::new(VecModel::default()),
-            rows: Vec::new(),
-            pending: None,
-            want: None,
+            policy: RollColumns::new(),
             version: 0,
             uploads: 0,
         }
@@ -71,8 +47,7 @@ impl Cells {
     /// Esquece tudo (álbum novo).
     pub fn clear(&mut self) {
         self.model.set_vec(Vec::new());
-        self.rows.clear();
-        self.pending = None;
+        self.policy = RollColumns::new();
     }
 
     /// Leva o modelo às lâminas `keep` (as que ficam) e `want` (as que entram), com `order` dando
@@ -83,46 +58,31 @@ impl Cells {
         order: &[SpreadId],
         warned: &[bool],
     ) {
+        let before: Vec<(usize, SpreadId)> = self.policy.rows().to_vec();
+        let far = self.policy.sync((keep, want.clone()), order);
+        // As linhas que saíram saem do modelo (na ordem, como o row_ops faria).
+        let after = self.policy.rows().to_vec();
         let mut i = 0;
-        while i < self.rows.len() {
-            let row = &self.rows[i];
-            let moved = order.get(row.index) != Some(&row.spread);
-            if moved || !keep.contains(&row.index) {
-                if self.pending.is_some_and(|p| p.spread == row.spread) {
-                    self.pending = None;
-                }
-                self.rows.remove(i);
-                self.model.remove(i);
-            } else {
+        for (index, spread) in &before {
+            if after.iter().any(|(j, s)| j == index && s == spread) {
                 i += 1;
+            } else {
+                self.model.remove(i);
             }
         }
-        self.want = Some(want.clone());
-        // Linhas que ficaram além de ±1 soltam a imagem (a textura sai da placa).
-        let far: Vec<SpreadId> = self
-            .rows
-            .iter()
-            .filter(|r| !want.contains(&r.index) && r.columns.iter().any(Option::is_some))
-            .map(|r| r.spread)
-            .collect();
+        // As que ficaram além da textura soltam a imagem (a linha fica, em branco).
         for spread in far {
-            self.forget(spread);
+            self.blank_row(spread);
         }
-        for index in want {
-            let (Some(spread), false) =
-                (order.get(index), self.rows.iter().any(|r| r.index == index))
-            else {
-                continue;
-            };
-            self.rows.push(Row {
-                index,
-                spread: *spread,
-                columns: [None; MAX_COLUMNS],
-            });
-            self.model.push(blank(index, warned.get(index).copied()));
+        // As linhas novas entram em branco, na posição que a política lhes deu.
+        for (r, (index, _)) in after.iter().enumerate() {
+            if r >= self.model.row_count() {
+                self.model.push(blank(*index, warned.get(*index).copied()));
+            }
         }
-        for (r, row) in self.rows.iter().enumerate() {
-            let warning = warned.get(row.index).copied().unwrap_or(false);
+        // O aviso de cada linha que ficou pode ter mudado.
+        for (r, (index, _)) in after.iter().enumerate() {
+            let warning = warned.get(*index).copied().unwrap_or(false);
             if let Some(mut cell) = self.model.row_data(r)
                 && cell.warning != warning
             {
@@ -134,94 +94,60 @@ impl Cells {
 
     /// Tira as colunas da lâmina `spread` (a imagem saiu da memória).
     pub fn forget(&mut self, spread: SpreadId) {
-        if let Some(r) = self.rows.iter().position(|row| row.spread == spread) {
-            self.rows[r].columns = [None; MAX_COLUMNS];
-            let warning = self.model.row_data(r).map(|c| c.warning);
-            self.model
-                .set_row_data(r, blank(self.rows[r].index, warning));
-            if self.pending.is_some_and(|p| p.spread == spread) {
-                self.pending = None;
-            }
-        }
+        self.policy.forget(spread);
+        self.blank_row(spread);
     }
 
-    /// Depois de um quadro desenhado: o envio pendente saiu? E, se a porta está livre, a próxima
-    /// coluna. `seen(índice, coluna)` diz se a coluna está à vista; `near(índice)`, a distância
-    /// ao centro. Devolve se uma coluna nova entrou.
+    /// Depois de um quadro desenhado: executa o passo da política (uma coluna por quadro).
+    /// Devolve se uma coluna nova entrou.
     pub fn frame(
         &mut self,
         store: &BTreeMap<SpreadId, Stored>,
         seen: &dyn Fn(usize, usize, usize) -> bool,
         near: &dyn Fn(usize) -> f64,
     ) -> bool {
-        if let Some(p) = self.pending
-            && self.row_of(p.spread).is_some_and(|r| {
-                let row = &self.rows[r];
-                seen(row.index, p.column, columns_of(store, row.spread))
+        let stored = |spread: SpreadId| {
+            store.get(&spread).map(|s| StoredImage {
+                key: s.key,
+                columns: s.columns.len(),
             })
-        {
-            self.pending = None;
-        }
-        let visible = self.next(store, seen, near, true);
-        if let Some(p) = self.pending {
-            if !(p.offscreen && visible.is_some()) {
-                return false;
-            }
-            // A coluna de fora da vista ainda não subiu: devolve e atende a que está à vista.
-            self.unset(p.spread, p.column);
-            self.pending = None;
-        }
-        let next = visible.or_else(|| self.next(store, seen, near, false));
-        let Some((spread, column, offscreen)) = next else {
-            return false;
         };
-        self.assign(store, spread, column);
-        self.pending = Some(Pending {
-            spread,
-            column,
-            offscreen,
-        });
-        true
+        match self.policy.frame(seen, near, &stored) {
+            ColumnStep::Wait => false,
+            ColumnStep::Upload(p) => {
+                self.assign(store, p);
+                true
+            }
+            ColumnStep::Swap { returned, uploaded } => {
+                self.unset(returned);
+                self.assign(store, uploaded);
+                true
+            }
+            ColumnStep::Return(p) => {
+                self.unset(p);
+                false
+            }
+        }
     }
 
     fn row_of(&self, spread: SpreadId) -> Option<usize> {
-        self.rows.iter().position(|r| r.spread == spread)
+        self.policy.rows().iter().position(|(_, s)| *s == spread)
     }
 
-    /// A coluna sem a imagem guardada mais perto do centro, à vista ou fora dela.
-    fn next(
-        &self,
-        store: &BTreeMap<SpreadId, Stored>,
-        seen: &dyn Fn(usize, usize, usize) -> bool,
-        near: &dyn Fn(usize) -> f64,
-        visible: bool,
-    ) -> Option<(SpreadId, usize, bool)> {
-        let mut best: Option<(f64, SpreadId, usize)> = None;
-        let want = self.want.clone();
-        for row in self
-            .rows
-            .iter()
-            .filter(|r| want.as_ref().is_some_and(|w| w.contains(&r.index)))
-        {
-            let Some(s) = store.get(&row.spread) else {
-                continue;
-            };
-            for (k, have) in row.columns.iter().enumerate().take(s.columns.len()) {
-                let fits = *have != Some(s.key) && seen(row.index, k, s.columns.len()) == visible;
-                let d = near(row.index);
-                if fits && best.is_none_or(|(bd, ..)| d < bd) {
-                    best = Some((d, row.spread, k));
-                }
-            }
-        }
-        best.map(|(_, spread, k)| (spread, k, !visible))
-    }
-
-    fn assign(&mut self, store: &BTreeMap<SpreadId, Stored>, spread: SpreadId, column: usize) {
-        let (Some(r), Some(s)) = (self.row_of(spread), store.get(&spread)) else {
+    fn blank_row(&mut self, spread: SpreadId) {
+        let Some(r) = self.row_of(spread) else {
             return;
         };
-        let Some(pixels) = s.columns.get(column) else {
+        let (index, _) = self.policy.rows()[r];
+        let warning = self.model.row_data(r).map(|c| c.warning);
+        self.model.set_row_data(r, blank(index, warning));
+    }
+
+    fn assign(&mut self, store: &BTreeMap<SpreadId, Stored>, p: PendingColumn) {
+        let (Some(r), Some(s)) = (self.row_of(p.spread), store.get(&p.spread)) else {
+            return;
+        };
+        let Some(pixels) = s.columns.get(p.column) else {
             return;
         };
         let Some(mut cell) = self.model.row_data(r) else {
@@ -232,30 +158,23 @@ impl Cells {
         cell.iw = i32::try_from(width).unwrap_or(1);
         set_column(
             &mut cell,
-            column,
+            p.column,
             Image::from_rgba8(pixels.clone()),
             self.version,
         );
         self.model.set_row_data(r, cell);
-        self.rows[r].columns[column] = Some(s.key);
         self.uploads += 1;
     }
 
-    fn unset(&mut self, spread: SpreadId, column: usize) {
-        let Some(r) = self.row_of(spread) else {
+    fn unset(&mut self, p: PendingColumn) {
+        let Some(r) = self.row_of(p.spread) else {
             return;
         };
         if let Some(mut cell) = self.model.row_data(r) {
-            set_column(&mut cell, column, Image::default(), 0);
+            set_column(&mut cell, p.column, Image::default(), 0);
             self.model.set_row_data(r, cell);
         }
-        self.rows[r].columns[column] = None;
     }
-}
-
-/// Quantas colunas a imagem guardada da lâmina tem.
-fn columns_of(store: &BTreeMap<SpreadId, Stored>, spread: SpreadId) -> usize {
-    store.get(&spread).map_or(0, |s| s.columns.len())
 }
 
 fn blank(index: usize, warning: Option<bool>) -> RollCell {

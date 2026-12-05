@@ -13,13 +13,17 @@ pub const LAYERS: &[(&str, u8)] = &[
     ("lamina-render", 1),
     ("lamina-export", 2),
     ("lamina-editor", 3),
-    // O protocolo do controle por IA: o `tokio` e o `rmcp` ficam presos aqui (ADR 0010).
-    ("lamina-mcp", 4),
-    ("lamina-cli", 5),
-    ("lamina-app", 5),
+    // Domínios extraídos do editor: atualização, aprovação e execução do agente.
+    ("lamina-updates", 4),
+    ("lamina-approval", 4),
+    ("lamina-agent", 4),
+    // O protocolo MCP fica acima do domínio do agente (ADR 0010).
+    ("lamina-mcp", 5),
+    ("lamina-cli", 6),
+    ("lamina-app", 6),
 ];
 
-/// Dependências externas que os binários (camada 5) podem ter: eles só traduzem entrada e
+/// Dependências externas que os binários (camada 6) podem ter: eles só traduzem entrada e
 /// saída (regra 1). O resto vem pelas bibliotecas (auditoria do Marco 1, M4).
 pub const BINARY_EXTERNALS: &[&str] = &[
     "anyhow",
@@ -32,8 +36,36 @@ pub const BINARY_EXTERNALS: &[&str] = &[
     "winresource",
 ];
 
+/// Dependências `lamina-*` que cada binário pode ter (spec A2, bloco 7): o binário só traduz
+/// entrada e saída; pular da camada 6 para uma biblioteca de baixo contornando o editor é o que
+/// esta trava reprova. A lista é a realidade do `Cargo.toml` de cada binário.
+pub const BINARY_LAMINA: &[(&str, &[&str])] = &[
+    (
+        "lamina-app",
+        &[
+            "lamina-core",
+            "lamina-editor",
+            "lamina-layout",
+            "lamina-updates",
+            "lamina-approval",
+        ],
+    ),
+    (
+        "lamina-cli",
+        &[
+            "lamina-core",
+            "lamina-layout",
+            "lamina-media",
+            "lamina-render",
+            "lamina-export",
+            "lamina-editor",
+            "lamina-mcp",
+        ],
+    ),
+];
+
 /// Camada dos binários.
-const BINARY_LAYER: u8 = 5;
+const BINARY_LAYER: u8 = 6;
 
 fn layer_of(name: &str) -> Option<u8> {
     LAYERS.iter().find(|(n, _)| *n == name).map(|(_, l)| *l)
@@ -73,6 +105,26 @@ pub fn binary_violations(crates: &[(String, Vec<String>)]) -> Vec<String> {
         .flat_map(|(name, deps)| {
             deps.iter()
                 .filter(|d| !d.starts_with("lamina-") && !BINARY_EXTERNALS.contains(&d.as_str()))
+                .map(move |d| {
+                    format!("{name} (binário) depende de {d}: binários só traduzem entrada e saída; leve o trabalho para uma biblioteca")
+                })
+        })
+        .collect()
+}
+
+/// Binários com dependência `lamina-*` (normal, não de teste) fora de `BINARY_LAMINA`.
+pub fn binary_lamina_violations(crates: &[(String, Vec<String>)]) -> Vec<String> {
+    crates
+        .iter()
+        .filter(|(name, _)| layer_of(name) == Some(BINARY_LAYER))
+        .flat_map(|(name, deps)| {
+            let allowed = BINARY_LAMINA
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, list)| *list)
+                .unwrap_or(&[]);
+            deps.iter()
+                .filter(|d| d.starts_with("lamina-") && !allowed.contains(&d.as_str()))
                 .map(move |d| {
                     format!("{name} (binário) depende de {d}: binários só traduzem entrada e saída; leve o trabalho para uma biblioteca")
                 })
@@ -127,6 +179,7 @@ pub fn run() -> bool {
         .collect();
     let mut found = violations(&all);
     found.extend(binary_violations(&normal));
+    found.extend(binary_lamina_violations(&normal));
     for violation in &found {
         eprintln!("  ✘ {violation}");
     }
@@ -161,7 +214,7 @@ mod tests {
     fn nucleo_dependendo_da_interface_reprova() {
         let found = violations(&[krate("lamina-core", &["lamina-app"])]);
         assert_eq!(found.len(), 1);
-        assert!(found[0].contains("lamina-core (camada 0) depende de lamina-app (camada 5)"));
+        assert!(found[0].contains("lamina-core (camada 0) depende de lamina-app (camada 6)"));
     }
 
     /// Spec IA, seção 12: o servidor MCP é biblioteca, e nenhum binário leva `tokio` ou `rmcp`.
@@ -194,6 +247,62 @@ mod tests {
         ]);
         assert_eq!(found.len(), 1);
         assert!(found[0].starts_with("lamina-cli (binário) depende de image"));
+    }
+
+    /// Spec A2, bloco 7: o binário não pula da camada 6 para uma biblioteca fora da lista.
+    #[test]
+    fn a2_b22_binario_com_dependencia_lamina_fora_da_lista_reprova() {
+        let found = binary_lamina_violations(&[krate(
+            "lamina-app",
+            &[
+                "lamina-core",
+                "lamina-editor",
+                "lamina-layout",
+                "lamina-media",
+            ],
+        )]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("lamina-app (binário) depende de lamina-media"));
+        // Sem ela, passa.
+        assert!(
+            binary_lamina_violations(&[krate(
+                "lamina-app",
+                &["lamina-core", "lamina-editor", "lamina-layout"]
+            )])
+            .is_empty()
+        );
+    }
+
+    /// A trava cobre os dois binários, não só o `lamina-app`.
+    #[test]
+    fn a2_b23_a_trava_cobre_os_dois_binarios() {
+        let found = binary_lamina_violations(&[krate(
+            "lamina-cli",
+            &[
+                "lamina-core",
+                "lamina-editor",
+                "lamina-render",
+                "lamina-app",
+            ],
+        )]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("lamina-cli (binário) depende de lamina-app"));
+        // A lista do cli é a dele (tem media/render/export/mcp, que o app não tem).
+        assert!(
+            binary_lamina_violations(&[krate(
+                "lamina-cli",
+                &[
+                    "lamina-core",
+                    "lamina-layout",
+                    "lamina-media",
+                    "lamina-render",
+                    "lamina-export",
+                    "lamina-editor",
+                    "lamina-mcp"
+                ]
+            )])
+            .is_empty()
+        );
     }
 
     #[test]

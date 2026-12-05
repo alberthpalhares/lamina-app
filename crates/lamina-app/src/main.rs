@@ -366,6 +366,9 @@ fn main() -> anyhow::Result<()> {
     // `LAMINA_GALERIA=1`: abre a galeria de componentes por cima da janela (spec DF, saída 6).
     window.set_gallery(std::env::var("LAMINA_GALERIA").is_ok_and(|v| v == "1"));
     let (app, rx, _tick) = open_app(&window, Cache::system(), startup);
+    if opening.is_some() {
+        opened::mark_window_ready();
+    }
     // `lamina-app projeto.lamina` abre o projeto direto: o duplo clique no Windows e no Linux e a
     // volta depois de atualizar (spec DS, regra 5; spec MA, regra 9). No Mac, chega por evento.
     if let Some(album) = &verifying {

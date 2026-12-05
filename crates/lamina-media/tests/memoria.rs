@@ -96,6 +96,9 @@ fn tr_b1_importar_fotos_grandes_tem_pico_de_memoria_contado() {
         peak / MIB,
         limit / MIB
     );
+    eprintln!(
+        "P0-B1 pico_dhat_bytes={peak} limite_atual_bytes={limit} fotos_ao_mesmo_tempo={at_once}"
+    );
     assert!(
         peak <= limit,
         "pico de {} MiB passou do limite de {} MiB",

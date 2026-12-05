@@ -88,14 +88,21 @@ pub fn photo_list_sorted(
     if sort == crate::ordering::SortBy::Capture {
         return items;
     }
-    let custom = project.photo_order.clone();
-    let ordered: Vec<PhotoId> = crate::ordering::sorted(project.photos.iter(), sort, &custom)
-        .into_iter()
-        .map(|p| p.id)
-        .collect();
-    items.sort_by_key(|i| {
-        let pos = ordered.iter().position(|id| *id == i.id);
-        (pos.is_none(), pos.unwrap_or(usize::MAX))
+    let ordered: Vec<_> = crate::ordering::sorted(
+        project.photos.iter().map(lamina_core::Shared::get),
+        sort,
+        &project.photo_order,
+    )
+    .into_iter()
+    .enumerate()
+    .map(|(position, photo)| (photo.id, position))
+    .collect();
+    let positions: HashMap<_, _> = ordered.into_iter().collect();
+    items.sort_by_cached_key(|item| {
+        positions
+            .get(&item.id)
+            .copied()
+            .map_or((true, usize::MAX), |position| (false, position))
     });
     items
 }
@@ -142,4 +149,50 @@ pub fn photo_info(project: &Project, id: PhotoId) -> Option<PhotoInfo> {
 fn name_of(path: &Path) -> String {
     path.file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordering::SortBy;
+    use lamina_core::{AlbumSpec, Dpi, Mm};
+
+    #[test]
+    fn p1_b3_ordem_personalizada_preserva_resultado_em_album_grande() {
+        let spec =
+            AlbumSpec::new(Mm::from_cm(30.0), Mm::from_cm(30.0), Dpi::new(300).unwrap()).unwrap();
+        let mut project = Project::new("ordem", spec);
+        for index in 0..1_200 {
+            project.add_photo(format!("foto-{index:04}.jpg"), 100, 100);
+        }
+        project.photo_order = project
+            .photos
+            .iter()
+            .rev()
+            .step_by(2)
+            .map(|photo| photo.id)
+            .collect();
+
+        let mut expected: Vec<_> = photo_list(&project, Filter::All)
+            .into_iter()
+            .map(|item| item.id)
+            .collect();
+        expected.sort_by_key(|id| {
+            let position = project
+                .photo_order
+                .iter()
+                .position(|candidate| candidate == id);
+            (
+                position.is_none(),
+                position.unwrap_or(usize::MAX),
+                project.photo(*id).ok().and_then(|photo| photo.taken_at),
+            )
+        });
+
+        let actual: Vec<_> = photo_list_sorted(&project, Filter::All, SortBy::Custom)
+            .into_iter()
+            .map(|item| item.id)
+            .collect();
+        assert_eq!(actual, expected);
+    }
 }

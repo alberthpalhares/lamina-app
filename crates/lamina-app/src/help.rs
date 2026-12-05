@@ -7,8 +7,8 @@ use lamina_editor::error_log::{LOG_FOLDER, install_panic_hook};
 use lamina_editor::feedback::{
     browser_failed, channel_name, folder_failed, logs_failed, system_name,
 };
-use lamina_editor::updates::news::video_address;
 use lamina_editor::{ErrorLog, config_dir, feedback_address};
+use lamina_updates::news::video_address;
 
 use crate::files::show_error;
 use crate::state::App;
@@ -23,7 +23,11 @@ pub fn error_log() -> ErrorLog {
 /// A linha "início" de cada abertura, com a versão e o canal já lidos (regra 5).
 pub fn start(app: &App) {
     if let Some(log) = app.editor.log() {
-        app.updates.log_start(log, &system_name());
+        log.start(
+            &app.updates.current().to_string(),
+            &system_name(),
+            &app.updates.log_context(),
+        );
     }
 }
 

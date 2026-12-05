@@ -1,7 +1,7 @@
 //! Os prompts prontos pelo protocolo (spec IA, seção 3): a lista e o texto de cada um, com os
 //! argumentos do fotógrafo. Os textos moram no `lamina-editor`.
 
-use lamina_editor::agent::{READY_PROMPTS, prompt_text};
+use lamina_agent::{READY_PROMPTS, prompt_text};
 use rmcp::ErrorData;
 use rmcp::model::{
     GetPromptRequestParams, GetPromptResult, ListPromptsResult, Prompt, PromptArgument,

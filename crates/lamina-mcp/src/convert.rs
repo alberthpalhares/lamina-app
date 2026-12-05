@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use lamina_editor::agent::{ToolError, ToolInfo, ToolReply};
+use lamina_agent::{ToolError, ToolInfo, ToolReply};
 use rmcp::ErrorData;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde_json::Value;

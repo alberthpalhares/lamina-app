@@ -256,3 +256,19 @@ pub fn photo_extent(frame: &FrameView) -> Option<PxRect> {
         height,
     })
 }
+
+/// A caixa que envolve os retângulos (vazia sem nenhum): as alças de vários quadros selecionados
+/// ficam na caixa do grupo (spec GJ). A conta é do editor; a janela só desenha.
+pub fn union_all(rects: &[PxRect]) -> PxRect {
+    rects.iter().copied().reduce(union).unwrap_or_default()
+}
+
+fn union(a: PxRect, b: PxRect) -> PxRect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    PxRect {
+        x,
+        y,
+        width: (a.x + a.width).max(b.x + b.width) - x,
+        height: (a.y + a.height).max(b.y + b.height) - y,
+    }
+}

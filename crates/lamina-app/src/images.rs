@@ -44,11 +44,9 @@ pub struct Images {
     /// Chegou foto nítida nova desde o último desenho da lâmina.
     pub(crate) arrived: bool,
     /// A lâmina está deslizando: as fotos nítidas que chegam esperam o fim (MV-B26).
-    sliding: bool,
+    pub(crate) reveal: lamina_editor::photo_reveal::Reveal,
     /// Com o rolo (spec RL, regra 9): as fotos nítidas da lâmina viva entram uma por quadro depois
     /// de ir para ela; até lá, a miniatura (e a imagem pronta da lâmina por baixo).
-    pub(crate) gated: bool,
-    revealed: std::collections::HashSet<PhotoId>,
     /// As imagens das fotos à vista (prévia e ampliada, spec VF), lidas fora da linha da janela;
     /// pedidas fora do plano das lâminas, com prioridade sobre as miniaturas da grade.
     viewed: HashMap<PhotoId, Image>,
@@ -71,11 +69,9 @@ impl Images {
             fresh: Vec::new(),
             original: None,
             arrived: false,
-            sliding: false,
+            reveal: Default::default(),
             viewed: HashMap::new(),
             view_asked: std::collections::HashSet::new(),
-            gated: false,
-            revealed: std::collections::HashSet::new(),
         }
     }
 
@@ -96,11 +92,9 @@ impl Images {
             fresh: Vec::new(),
             original: None,
             arrived: false,
-            sliding: false,
+            reveal: Default::default(),
             viewed: HashMap::new(),
             view_asked: std::collections::HashSet::new(),
-            gated: false,
-            revealed: std::collections::HashSet::new(),
         }
     }
 
@@ -253,7 +247,7 @@ impl Images {
         // uma lâmina com fotos já lidas deixava o gate fechado para sempre (a navegação esvazia o
         // `revealed` e nada chega para reabri-lo — bug da beta 10.2). Deslizando, o gate continua e
         // as fotos entram uma por quadro (`reveal_next`).
-        if !self.sliding {
+        if !self.reveal.is_sliding() {
             let ids = photos_of(project, index);
             self.reveal_arrived(&ids);
         }
@@ -301,7 +295,7 @@ impl Images {
         }
         // A imagem é da lâmina também: sem isto, a foto que passou pela vista nunca saía da
         // miniatura na lâmina atual.
-        match self.plan.arrived(id, self.sliding) {
+        match self.plan.arrived(id, self.reveal.is_sliding()) {
             Arrival::Show => {
                 self.screens.insert(id, Image::from_rgba8(pixels));
                 self.arrived = true;
@@ -314,7 +308,7 @@ impl Images {
                 // (não veio do plano, então ninguém a revelaria num quadro desenhado).
                 if viewing {
                     self.screens.insert(id, Image::from_rgba8(pixels));
-                    self.revealed.insert(id);
+                    self.reveal.mark(id);
                     self.arrived = true;
                 }
             }
@@ -372,25 +366,18 @@ impl Images {
 
     /// A foto nítida que a lâmina grande pode mostrar agora.
     fn sharp(&self, id: PhotoId) -> Option<&Image> {
-        self.screens
-            .get(&id)
-            .filter(|_| !self.gated || self.revealed.contains(&id))
+        self.screens.get(&id).filter(|_| self.reveal.shows(id))
     }
 
     /// Outra lâmina viva (rolo): as fotos nítidas voltam a entrar uma por quadro.
     pub fn reset_reveal(&mut self) {
-        self.revealed.clear();
+        self.reveal.reset();
     }
 
     /// A próxima foto nítida de `ids` (a lâmina viva) que já chegou entra: a foto e a imagem dela.
     pub fn reveal_next(&mut self, ids: &[PhotoId]) -> Option<(PhotoId, Image)> {
-        if !self.gated || self.sliding {
-            return None;
-        }
-        let id = *ids
-            .iter()
-            .find(|id| self.screens.contains_key(id) && !self.revealed.contains(id))?;
-        self.revealed.insert(id);
+        let arrived = |id: PhotoId| self.screens.contains_key(&id);
+        let id = self.reveal.next(ids, &arrived)?;
         Some((id, self.screens.get(&id)?.clone()))
     }
 
@@ -398,21 +385,18 @@ impl Images {
     /// quadro novo desenhava, e a lâmina ficava na miniatura para sempre (revela todas, sem o
     /// passo de uma por quadro).
     pub fn reveal_arrived(&mut self, ids: &[PhotoId]) {
-        for id in ids {
-            if self.screens.contains_key(id) {
-                self.revealed.insert(*id);
-            }
-        }
+        let arrived = |id: PhotoId| self.screens.contains_key(&id);
+        self.reveal.arrived(ids, &arrived);
     }
 
     /// A lâmina começou a deslizar (navegação).
     pub fn start_slide(&mut self) {
-        self.sliding = true;
+        self.reveal.start_slide();
     }
 
     /// O deslize terminou: as fotos nítidas guardadas entram agora. `true` se alguma entrou.
     pub fn slide_ended(&mut self) -> bool {
-        self.sliding = false;
+        self.reveal.end_slide();
         let ids = self.plan.slide_ended();
         for id in &ids {
             if let Some(img) = self.held.remove(id) {
@@ -491,7 +475,7 @@ mod tests {
         // lâmina atual nunca entrava (a miniatura ficava esticada para sempre). `reveal_arrived`
         // revela de uma vez o que já chegou.
         let mut images = Images::new_for_test();
-        images.gated = true;
+        images.reveal.gate(true);
         let (id, img) = foto();
         images.screens.insert(id, img);
         assert!(images.sharp(id).is_none());
@@ -502,7 +486,7 @@ mod tests {
     #[test]
     fn reveal_arrived_nao_revela_o_que_nao_chegou() {
         let mut images = Images::new_for_test();
-        images.gated = true;
+        images.reveal.gate(true);
         let (id, _) = foto();
         images.reveal_arrived(&[id]);
         assert!(images.sharp(id).is_none());
@@ -514,7 +498,7 @@ mod tests {
         // (lidas na importação). Nada "chega" depois, então o gate nunca abria e a lâmina nova
         // ficava na miniatura para sempre; a anterior melhorava ao deixar de ser a atual.
         let mut images = Images::new_for_test();
-        images.gated = true;
+        images.reveal.gate(true);
         let spec = lamina_core::AlbumSpec::new(
             lamina_core::Mm::from_cm(30.0),
             lamina_core::Mm::from_cm(30.0),
@@ -550,7 +534,7 @@ mod tests {
     #[test]
     fn deslizando_o_gate_continua() {
         let mut images = Images::new_for_test();
-        images.gated = true;
+        images.reveal.gate(true);
         images.start_slide();
         let spec = lamina_core::AlbumSpec::new(
             lamina_core::Mm::from_cm(30.0),
@@ -574,7 +558,7 @@ mod tests {
         // usada na lâmina. Antes, a chegada era desviada só para a vista e a lâmina ficava na
         // miniatura para sempre.
         let mut images = Images::new_for_test();
-        images.gated = true;
+        images.reveal.gate(true);
         let spec = lamina_core::AlbumSpec::new(
             lamina_core::Mm::from_cm(30.0),
             lamina_core::Mm::from_cm(30.0),

@@ -1,5 +1,5 @@
 //! A associação do `.lamina` (spec DS, regra 10). O que registrar vem do
-//! `lamina_editor::updates::association`; aqui só executa: o `reg.exe` do Windows nos ganchos
+//! `lamina_updates::association`; aqui só executa: o `reg.exe` do Windows nos ganchos
 //! do Velopack e, no Linux, os arquivos do atalho na primeira abertura do AppImage.
 
 #[cfg(windows)]
@@ -7,7 +7,7 @@ mod windows {
     use std::os::windows::process::CommandExt as _;
     use std::process::Command;
 
-    use lamina_editor::updates::association::{windows_entries, windows_keys_to_remove};
+    use lamina_updates::association::{windows_entries, windows_keys_to_remove};
     use velopack::UpdateManager;
     use velopack::sources::NoneSource;
 
@@ -63,7 +63,7 @@ pub use windows::{register, unregister};
 pub fn linux_desktop() {
     use std::path::{Path, PathBuf};
 
-    use lamina_editor::updates::association::{linux_desktop_entry, linux_mime_xml};
+    use lamina_updates::association::{linux_desktop_entry, linux_mime_xml};
 
     const ICON: &[u8] = include_bytes!("../icons/lamina-512.png");
 

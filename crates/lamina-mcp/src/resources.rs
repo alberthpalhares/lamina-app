@@ -1,7 +1,7 @@
 //! Os recursos (spec IA, seção 3): o que o cliente lê sem chamar ferramenta. O resumo, a lâmina e
 //! a prévia passam pelas mesmas ferramentas; o esquema e os comandos vêm do núcleo e do registro.
 
-use lamina_editor::agent::{NoArgs, ToolCall, ViewSpread, commands_data};
+use lamina_agent::{NoArgs, ToolCall, ViewSpread, commands_data};
 use rmcp::ErrorData;
 use rmcp::model::{
     ListResourceTemplatesResult, ListResourcesResult, ReadResourceResult, Resource,

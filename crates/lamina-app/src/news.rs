@@ -1,5 +1,5 @@
 //! A página "O que há de novo" (specs NV e PV): as notas e as capas vão dentro do programa, e a
-//! página mostra o que o `lamina_editor::updates::news` decide. Aqui só a tradução para o Slint.
+//! página mostra o que o `lamina_updates::news` decide. Aqui só a tradução para o Slint.
 
 mod connect;
 mod covers;
@@ -14,7 +14,7 @@ mod tests_layout;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lamina_editor::updates::news::{
+use lamina_updates::news::{
     NewsEntry, NewsFilter, NewsPage, NewsSection, TryNow, after_update, available_filters, entries,
     from_help, highlights, no_results, parse, shown, shows_highlights,
 };
@@ -75,7 +75,7 @@ struct Shown {
 impl Default for Shown {
     fn default() -> Self {
         Shown {
-            page: from_help(&[], &lamina_editor::updates::Version::default()),
+            page: from_help(&[], &lamina_updates::Version::default()),
             all: Vec::new(),
             tries: Vec::new(),
             help: None,
@@ -126,7 +126,7 @@ fn show(app: &App, page: NewsPage) {
     let tries_of = |p: &NewsPage| -> Vec<TryNow> {
         entries(p)
             .iter()
-            .map(|e| app.editor.try_now(&e.item))
+            .map(|e| lamina_updates::try_now(&app.editor, &e.item))
             .collect()
     };
     let help = from_help(&sections(), app.updates.current());

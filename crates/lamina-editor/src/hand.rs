@@ -11,7 +11,7 @@ pub const MIN_FRAME_MM: f64 = 5.0;
 pub(crate) const NEW_TEXT_HEIGHT_MM: f64 = 2.0 * 24.0 * 1.2 * 25.4 / 72.0;
 
 fn spread_mut(project: &mut Project, index: usize) -> Result<&mut Spread, EditorError> {
-    project.spreads.get_mut(index).ok_or(EditorError::NoFrame)
+    project.spread_mut_at(index).ok_or(EditorError::NoFrame)
 }
 
 /// O retângulo em mm de um quadro da lâmina.

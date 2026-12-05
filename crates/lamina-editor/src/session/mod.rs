@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use lamina_core::{ExportPrefs, History, PhotoId, Project};
 use lamina_export::{Warning, preflight, read_project, save_project};
@@ -33,6 +34,8 @@ pub struct Session {
     /// passam a falar dela, e as dezenas de lugares que leem lâmina e índice valem sem mudar.
     canvas: Option<Arc<Project>>,
     missing: Vec<PhotoId>,
+    /// Duração da conferência inicial de fotos ausentes, relatada pelo instrumento P0.
+    missing_scan: Duration,
     /// A janela "Algumas fotos mudaram de lugar" já abriu nesta abertura (spec RF, regra 2).
     relink_asked: bool,
     warnings: Vec<Warning>,
@@ -65,7 +68,9 @@ impl Session {
     }
 
     fn with(project: Project, file: Option<PathBuf>, saved: bool) -> Self {
+        let missing_started = Instant::now();
         let missing = missing_of(&project);
+        let missing_scan = missing_started.elapsed();
         let export = project.export;
         let warnings = warnings_of(&project);
         let history = History::new(project);
@@ -76,6 +81,7 @@ impl Session {
             current: 0,
             canvas: None,
             missing,
+            missing_scan,
             relink_asked: false,
             warnings,
             opened: saved,
@@ -149,6 +155,11 @@ impl Session {
 
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
+    }
+
+    /// Quanto levou a conferência inicial dos caminhos de fotos ausentes.
+    pub fn missing_scan_duration(&self) -> Duration {
+        self.missing_scan
     }
 
     pub fn is_dirty(&self) -> bool {

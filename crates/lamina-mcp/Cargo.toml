@@ -1,6 +1,6 @@
 [package]
 name = "lamina-mcp"
-description = "Controle do Lamina por IA: servidor MCP por stdio sobre o lamina-editor (spec IA, ADR 0010)."
+description = "Protocolo MCP por stdio para o lamina-agent (spec IA, ADR 0010)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 lamina-core = { workspace = true }
+lamina-agent = { workspace = true }
 lamina-editor = { workspace = true }
 base64 = { workspace = true }
 rmcp = { workspace = true }

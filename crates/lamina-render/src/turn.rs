@@ -83,6 +83,16 @@ impl Plane<'_> {
         }
     }
 
+    /// O pixel `(x, y)` sem clamp. Só é chamado quando todo o suporte está dentro da imagem.
+    #[allow(clippy::cast_sign_loss)]
+    fn at_inside(&self, x: isize, y: isize) -> [f64; 3] {
+        let i = (y as usize * self.width + x as usize) * 4;
+        match self.rgba.get(i..i + 3) {
+            Some(p) => [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])],
+            None => [0.0; 3],
+        }
+    }
+
     /// A cor bicúbica no ponto `(x, y)` (centro do pixel 0 em 0,5).
     // Os índices vêm de `floor` e são presos à borda em `at`; as cores, entre 0 e 255.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -94,12 +104,25 @@ impl Plane<'_> {
         let weights = |f: f64, start: f64| [-1.0, 0.0, 1.0, 2.0].map(|n| cubic(f - (start + n)));
         let (wx, wy) = (weights(fx, x0), weights(fy, y0));
         let (ix, iy) = (x0 as isize, y0 as isize);
+        let interior =
+            ix >= 1 && iy >= 1 && ix + 2 < self.width as isize && iy + 2 < self.height as isize;
         let mut sum = [0.0; 3];
-        for (j, wy) in (-1..=2).zip(wy) {
-            for (i, wx) in (-1..=2).zip(wx) {
-                let (w, p) = (wx * wy, self.at(ix + i, iy + j));
-                for k in 0..3 {
-                    sum[k] += w * p[k];
+        if interior {
+            for (j, wy) in (-1..=2).zip(wy) {
+                for (i, wx) in (-1..=2).zip(wx) {
+                    let (w, p) = (wx * wy, self.at_inside(ix + i, iy + j));
+                    for k in 0..3 {
+                        sum[k] += w * p[k];
+                    }
+                }
+            }
+        } else {
+            for (j, wy) in (-1..=2).zip(wy) {
+                for (i, wx) in (-1..=2).zip(wx) {
+                    let (w, p) = (wx * wy, self.at(ix + i, iy + j));
+                    for k in 0..3 {
+                        sum[k] += w * p[k];
+                    }
                 }
             }
         }

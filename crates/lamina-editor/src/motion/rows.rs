@@ -127,7 +127,7 @@ pub fn strip_rows(session: &Session) -> Vec<(SpreadId, StripRow)> {
         .enumerate()
         .map(|(i, s)| {
             let row = StripRow {
-                spread: s.clone(),
+                spread: s.as_ref().clone(),
                 active: project.spec.edges().active_pages(i, count),
                 warned: !session.spread_warnings(i).is_empty(),
                 missing: photos_in(s).any(|id| missing.contains(&id)),
@@ -206,6 +206,15 @@ pub fn timeline_rows(project: &Project) -> Vec<(TimelineKey, usize)> {
         }
     }
     rows
+}
+
+/// As linhas da Sequência com a posição de cada uma junto da lâmina: um item que só andou (a foto
+/// levada para outra lâmina empurra os do meio) também é regravado, com o `x` novo (spec SQ).
+pub fn with_position<K>(rows: Vec<(K, usize)>) -> Vec<(K, (usize, usize))> {
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, (key, spread))| (key, (spread, i)))
+        .collect()
 }
 
 /// O que as prévias do painel de layouts usam: igual, as prévias feitas valem de novo, e só a

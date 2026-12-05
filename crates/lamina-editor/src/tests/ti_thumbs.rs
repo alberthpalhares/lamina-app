@@ -57,7 +57,7 @@ fn ti_b17_a_miniatura_e_relida_do_disco_depois_de_salvar() {
     let target = base.path("config/recentes/a.png");
     write_thumbnail(&project, &base.cache(), &target).unwrap();
     let before = read_thumbnail(&target).unwrap();
-    assert_eq!(before.width.max(before.height), 320);
+    assert_eq!(before.width().max(before.height()), 320);
     // O fotógrafo troca a primeira lâmina e salva: o cartão mostra a nova, não a guardada.
     let mut changed = project.clone();
     changed.spreads.swap(0, 1);

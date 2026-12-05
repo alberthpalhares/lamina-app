@@ -68,6 +68,7 @@ pub fn message(app: &mut App, msg: Msg) {
                 Err(e) => show_error(app, &e),
             }
         }
+        Msg::Opened { request, result } => crate::files::opened(app, request, result),
         Msg::ImagesReady => app.images_ready(),
         Msg::SystemMotion(reduces) => crate::window_look::motion_read(app, reduces),
         Msg::Screen { epoch, id, pixels } => {

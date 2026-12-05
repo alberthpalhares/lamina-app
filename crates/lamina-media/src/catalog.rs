@@ -116,33 +116,36 @@ impl Catalog {
 
     /// A foto registrada neste caminho, se houver.
     pub fn get(&self, path: &Path) -> Result<Option<CatalogEntry>, MediaError> {
-        let sql = format!("{SELECT} WHERE path = ?1");
         Ok(self
             .conn
-            .prepare_cached(&sql)?
+            .prepare_cached(GET_BY_PATH)?
             .query_row([path_text(path)], from_row)
             .optional()?)
     }
 
     /// Todas as fotos com esta impressão digital (a mesma foto em pastas diferentes).
     pub fn find_by_fingerprint(&self, fingerprint: &str) -> Result<Vec<CatalogEntry>, MediaError> {
-        let sql = format!("{SELECT} WHERE fingerprint = ?1 ORDER BY path");
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.conn.prepare_cached(BY_FINGERPRINT)?;
         let rows = stmt.query_map([fingerprint], from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Todas as fotos, em ordem de captura (sem data por último).
     pub fn all(&self) -> Result<Vec<CatalogEntry>, MediaError> {
-        let sql = format!("{SELECT} ORDER BY taken_at IS NULL, taken_at, path");
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.conn.prepare_cached(ALL_BY_CAPTURE)?;
         let rows = stmt.query_map([], from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 }
 
-const SELECT: &str = "SELECT path, fingerprint, file_size, modified, width, height,
-                             exif_orientation, taken_at, camera, thumbnail FROM photos";
+const GET_BY_PATH: &str = "SELECT path, fingerprint, file_size, modified, width, height,
+                           exif_orientation, taken_at, camera, thumbnail FROM photos WHERE path = ?1";
+const BY_FINGERPRINT: &str = "SELECT path, fingerprint, file_size, modified, width, height,
+                              exif_orientation, taken_at, camera, thumbnail FROM photos
+                              WHERE fingerprint = ?1 ORDER BY path";
+const ALL_BY_CAPTURE: &str = "SELECT path, fingerprint, file_size, modified, width, height,
+                              exif_orientation, taken_at, camera, thumbnail FROM photos
+                              ORDER BY taken_at IS NULL, taken_at, path";
 
 fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
@@ -230,6 +233,32 @@ mod tests {
             .upsert(&entry("outra.jpg", "diferente", None))
             .unwrap();
         assert_eq!(catalog.find_by_fingerprint("mesma").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn p1_b4_consultas_catalogo_preservam_registros_e_ordem() {
+        let catalog = Catalog::open_in_memory().unwrap();
+        catalog.upsert(&entry("b.jpg", "mesma", None)).unwrap();
+        catalog
+            .upsert(&entry("a.jpg", "mesma", Some("2026:09:12 15:00:00")))
+            .unwrap();
+
+        let expected = [PathBuf::from("a.jpg"), PathBuf::from("b.jpg")];
+        for _ in 0..3 {
+            let by_fingerprint = catalog.find_by_fingerprint("mesma").unwrap();
+            assert_eq!(
+                by_fingerprint
+                    .into_iter()
+                    .map(|item| item.path)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            let all = catalog.all().unwrap();
+            assert_eq!(
+                all.into_iter().map(|item| item.path).collect::<Vec<_>>(),
+                expected
+            );
+        }
     }
 
     #[test]

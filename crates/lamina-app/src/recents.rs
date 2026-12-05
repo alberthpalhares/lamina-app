@@ -63,7 +63,9 @@ fn resume_data(app: &App, all: &[Card], current: &Resume) -> Option<RecentCard> 
     let big = recents
         .big_thumb_path(&card.path)
         .and_then(|p| app.seen_thumbs.borrow_mut().get(&p))
-        .map(|picture| crate::news_player::image(&picture));
+        .map(|picture| {
+            crate::news_player::rgba_image(picture.width(), picture.height(), picture.as_raw())
+        });
     let mut data = card_data(app, card);
     if let Some(picture) = big.filter(|_| !card.blank) {
         data.thumb = picture;
@@ -85,7 +87,9 @@ fn card_data(app: &App, c: &Card) -> RecentCard {
         .recents()
         .thumb_path(&c.path)
         .and_then(|p| app.seen_thumbs.borrow_mut().get(&p))
-        .map(|picture| crate::news_player::image(&picture));
+        .map(|picture| {
+            crate::news_player::rgba_image(picture.width(), picture.height(), picture.as_raw())
+        });
     RecentCard {
         index: index(c.index),
         name: c.name.as_str().into(),

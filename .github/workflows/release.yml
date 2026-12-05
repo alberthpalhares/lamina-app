@@ -118,6 +118,12 @@ jobs:
           lipo -create -output cli-universal/lamina \
             target/aarch64-apple-darwin/dist/lamina target/x86_64-apple-darwin/dist/lamina
           lipo -archs cli-universal/lamina
+          # Pacotes finos para instalações novas; o universal continua para atualizar instalações antigas.
+          mkdir publish-arm64 publish-x64
+          cp target/aarch64-apple-darwin/dist/lamina-app publish-arm64/
+          cp target/x86_64-apple-darwin/dist/lamina-app publish-x64/
+          cp -r crates/lamina-app/exemplo publish-arm64/
+          cp -r crates/lamina-app/exemplo publish-x64/
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -183,6 +189,59 @@ jobs:
           npx -y "@anthropic-ai/mcpb@$MCPB" info "releases/$nome"
           echo "$nome" >> novos.txt
 
+      - name: Pacotes macOS por arquitetura
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          suffix=""
+          pre=""
+          if [ "${{ needs.confere.outputs.beta }}" = true ]; then suffix="-beta"; pre="--pre"; fi
+          for arch in arm64 x64; do
+            channel="osx-$arch$suffix"
+            work="work-$channel"
+            publish="publish-$arch"
+            mkdir -p "$work"
+            vpk download github --repoUrl "$REPO_URL" --channel "$channel" --token "$GH_TOKEN" $pre -o "$work" || true
+            antes="$(mktemp)"
+            ls -1 "$work" > "$antes"
+            vpk pack -u Lamina -v "$VERSION" -p "$publish" --packTitle Lamina --packAuthors "Equipe Lamina" \
+              --channel "$channel" --releaseNotes notas.md -o "$work" \
+              --icon crates/lamina-app/icons/lamina.icns -e lamina-app --plist Info.plist
+            for f in "$work"/*Setup.pkg; do
+              [ -f "$f" ] && sh crates/lamina-app/dist/ajustar-pkg.sh "$f"
+            done
+            depois="$(mktemp)"
+            novos="$(mktemp)"
+            ls -1 "$work" > "$depois"
+            grep -vxF -f "$antes" "$depois" > "$novos" || true
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              cp "$work/$f" releases/
+              echo "$f" >> novos.txt
+            done < "$novos"
+            for f in "$work"/*Setup.pkg "$work"/*Portable.zip; do
+              [ -f "$f" ] || continue
+              nome="$(basename "$f")"
+              cp "$f" releases/
+              grep -qxF "$nome" novos.txt || echo "$nome" >> novos.txt
+            done
+            feed="releases.$channel.json"
+            if [ -f "$work/$feed" ]; then
+              cp "$work/$feed" releases/
+              grep -qxF "$feed" novos.txt || echo "$feed" >> novos.txt
+            fi
+            zip="$(find releases -maxdepth 1 -type f -name '*Portable.zip' | grep -F "$channel" | head -n 1)"
+            [ -n "$zip" ] || { echo "Pacote portátil ausente para $channel"; exit 1; }
+            bytes="$(stat -f%z "$zip")"
+            printf '%s: %s bytes\n' "$channel" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$bytes" -lt 30000000 ] || { echo "Pacote $channel passou da meta de 30 MB"; exit 1; }
+          done
+          cd releases
+          for f in *Portable.zip; do
+            [ -f "$f" ] && { sha256sum "$f" 2>/dev/null || shasum -a 256 "$f"; }
+          done > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Álbum de fumaça
         shell: bash
         run: |
@@ -229,7 +288,8 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :UTExportedTypeDeclarations:0:UTTypeTagSpecification:public.filename-extension:0' \
             "$app/Contents/Info.plist" | grep -qx lamina
           codesign -dv "$app" 2>&1 | grep -E "Signature|Format" || true
-          lipo -archs "$app/Contents/MacOS/lamina-app"
+          esperado="$(uname -m)"
+          [ "$(lipo -archs "$app/Contents/MacOS/lamina-app")" = "$esperado" ]
           "$app/Contents/MacOS/lamina-app" --verificar "$PWD/fumaca/album/fotos.lamina"
           # O exemplo dentro do .app e a assinatura com ele (spec PC, regra 8). A assinatura
           # reprova o passo: um .app mal assinado não pode chegar à release (auditoria de

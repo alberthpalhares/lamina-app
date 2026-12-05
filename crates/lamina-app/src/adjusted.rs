@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use lamina_core::byte_cache::ByteCache;
 use lamina_core::{FrameContent, FrameId, PhotoAdjust, PhotoId, Project};
 use lamina_editor::adjusted::adjusted_frame;
 use slint::{Image, Model, Rgba8Pixel, SharedPixelBuffer};
@@ -26,14 +27,18 @@ struct Key {
 
 /// A imagem guardada de um quadro e o número dela: a vaga da tela só troca de imagem quando o
 /// número muda (spec MV, regra 2), então cada desenho novo ganha um número novo.
+#[derive(Clone)]
 struct Drawn {
     key: Key,
     image: Image,
     version: i32,
 }
 
+/// Limite do cache das imagens ajustadas (spec P1, regra 1).
+const CACHE_BYTES: usize = 96 * 1024 * 1024;
+
 thread_local! {
-    static CACHE: RefCell<HashMap<FrameId, Drawn>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<ByteCache<FrameId, Drawn>> = RefCell::new(ByteCache::new(CACHE_BYTES));
     static NEXT: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
 }
 
@@ -45,7 +50,7 @@ pub fn clear() {
 /// O número da imagem ajustada do quadro, se ele tiver uma (negativo: nunca bate com o número de
 /// uma foto sem ajuste).
 pub fn version(frame: FrameId) -> Option<i32> {
-    CACHE.with(|c| c.borrow().get(&frame).map(|d| d.version))
+    CACHE.with(|c| c.borrow_mut().get(&frame).map(|d| d.version))
 }
 
 fn next_version() -> i32 {
@@ -142,10 +147,7 @@ pub fn apply(
                 rect: [r.x.get(), r.y.get(), r.width.get(), r.height.get()].map(f64::to_bits),
                 per_mm: per_mm.to_bits(),
             };
-            let cached = cache
-                .get(&f.id)
-                .filter(|d| d.key == key)
-                .map(|d| d.image.clone());
+            let cached = cache.get(&f.id).filter(|d| d.key == key).map(|d| d.image);
             let img = cached.or_else(|| {
                 let buffer = screen.to_rgba8()?;
                 let pixels = (buffer.width(), buffer.height(), buffer.as_bytes());
@@ -158,7 +160,7 @@ pub fn apply(
                     image: img.clone(),
                     version: next_version(),
                 };
-                cache.insert(f.id, drawn);
+                cache.insert(f.id, drawn, a.rgba.len());
                 Some(img)
             });
             if let (Some(img), Some(row)) = (img, rows.get_mut(k)) {

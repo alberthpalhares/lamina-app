@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use lamina_core::{FrameContent, Photo, PhotoId, Project};
+use lamina_core::{FrameContent, Photo, PhotoId, Project, Shared};
 
 use crate::ExportError;
 
@@ -41,6 +41,7 @@ fn used_photos(project: &Project) -> Vec<(PhotoId, &lamina_core::PhotoAdjust, Id
     let mut photos: Vec<&Photo> = project
         .photos
         .iter()
+        .map(Shared::get)
         .filter(|photo| used.contains(&photo.id))
         .collect();
     photos.sort_by_key(|photo| photo.id);

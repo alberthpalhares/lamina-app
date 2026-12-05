@@ -131,3 +131,40 @@ fn lv_b12_giro_igual_ao_dos_dezesseis_pesos() {
         }
     }
 }
+
+#[test]
+fn p1_b2_rotacao_interior_igual_a_referencia() {
+    let (w, h) = (40usize, 30usize);
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let v = |n: usize| u8::try_from((x * 7 + y * 13 + n * 29) % 256).unwrap();
+            rgba.extend([v(0), v(1), v(2), 255]);
+        }
+    }
+    let plane = Plane {
+        width: w,
+        height: h,
+        rgba: &rgba,
+    };
+
+    for (out_w, out_h, degrees) in [(24u32, 18u32, 12.5), (48, 36, 0.0), (44, 34, 43.0)] {
+        let now = rotate_into(&plane, (40.0, 30.0), (out_w, out_h), (1.0, 1.0), degrees);
+        for j in 0..out_h {
+            for i in 0..out_w {
+                let px = (
+                    f64::from(i) + 0.5 - f64::from(out_w) / 2.0,
+                    f64::from(j) + 0.5 - f64::from(out_h) / 2.0,
+                );
+                let (qx, qy) = lamina_core::screen_to_photo(px, degrees);
+                let expected = sample_before(&plane, 20.0 + qx, 15.0 + qy);
+                let at = usize::try_from((j * out_w + i) * 4).unwrap();
+                assert_eq!(
+                    &now[at..at + 3],
+                    &expected,
+                    "pixel {i},{j}, ângulo {degrees}"
+                );
+            }
+        }
+    }
+}

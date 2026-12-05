@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
+use lamina_agent::{Agent, AgentOptions, ToolCall};
 use lamina_core::FrameContent;
-use lamina_editor::agent::{Agent, AgentOptions, ToolCall};
 use lamina_editor::{
     Cache, Command, EXAMPLE_COPY, EXAMPLE_FILE, Editor, NewAlbum, Part, Session, SpecFields,
     create_album,

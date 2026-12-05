@@ -3,7 +3,7 @@
 //! seção dela. Com `--notas`, grava a seção num arquivo, para as notas da versão. As novidades
 //! ficam junto do código porque a release roda no repositório público, que não tem o CHANGELOG.
 
-use lamina_editor::updates::news;
+use lamina_updates::news;
 
 /// As notas de cada versão, em linguagem simples.
 pub const NOTES_FILE: &str = "crates/lamina-app/dist/novidades.md";

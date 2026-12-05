@@ -7,6 +7,7 @@ mod moments;
 mod suggest;
 
 use lamina_core::{Edges, Photo, PhotoId};
+use std::borrow::Borrow;
 use thiserror::Error;
 
 use allocate::{allocate, capacities, min_spreads};
@@ -76,8 +77,8 @@ pub enum PlanError {
 }
 
 /// Monta o plano de `spreads` lâminas para `photos`.
-pub fn plan_spreads(
-    photos: &[Photo],
+pub fn plan_spreads<P: Borrow<Photo>>(
+    photos: &[P],
     spreads: usize,
     edges: Edges,
     options: &PlanOptions,
@@ -86,8 +87,8 @@ pub fn plan_spreads(
 }
 
 /// Como [`plan_spreads`], mas com a ordem das fotos escolhida (spec OF, beta 9.1).
-pub fn plan_spreads_ordered(
-    photos: &[Photo],
+pub fn plan_spreads_ordered<P: Borrow<Photo>>(
+    photos: &[P],
     spreads: usize,
     edges: Edges,
     options: &PlanOptions,

@@ -159,7 +159,7 @@ pub fn sync(app: &mut App) {
     let Some(visible) = visible else {
         return;
     };
-    let keep = visible.start().saturating_sub(2)..=visible.end() + 2;
+    let keep = lamina_editor::motion::keep_range(&visible);
     let want = textured(&visible, roll.count);
     app.roll
         .cells

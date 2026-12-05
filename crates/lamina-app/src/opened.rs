@@ -5,6 +5,8 @@
 //! documentos", que o `fmv-macos-events` recebe (ADR 0013); um temporizador esvazia a caixa dele
 //! quando o estado está livre. O evento "sair" do Mac segue o caminho de fechar a janela.
 
+mod p0;
+
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,6 +47,7 @@ pub fn requested() -> Option<Check> {
     if args.next()? != "--verificar-abertura" {
         return None;
     }
+    p0::mark_started();
     let Some(report) = args.next() else {
         eprintln!("--verificar-abertura: falta o arquivo do relatório");
         std::process::exit(1);
@@ -59,6 +62,11 @@ pub fn requested() -> Option<Check> {
         changed,
         file: next.map(PathBuf::from),
     })
+}
+
+/// Marca a janela e o editor prontos, antes de entregar o arquivo ao fluxo normal de abertura.
+pub fn mark_window_ready() {
+    p0::mark_window_ready();
 }
 
 /// O argumento da linha de comando (Windows, Linux e a volta depois de atualizar). O `-psn_` que
@@ -89,8 +97,11 @@ pub fn receive(app: &mut App, paths: &[PathBuf]) {
             }
         }
         Received::AlreadyOpen => {
-            if let Some(file) = app.session().and_then(|s| s.file()).map(Path::to_path_buf) {
-                report(app, &file);
+            if app
+                .session()
+                .is_some_and(|session| session.file().is_some())
+            {
+                report_opened(app);
             }
         }
         Received::Ignore { notice } => {
@@ -120,24 +131,36 @@ fn answer_for_check(app: &mut App) {
 
 fn open(app: &mut App, path: &Path) {
     files::open_file(app, path);
-    report(app, path);
 }
 
 /// Na verificação escondida: o álbum abriu? Grava o relatório e fecha depois de mostrar.
-fn report(app: &App, path: &Path) {
+pub(crate) fn report_opened(app: &App) {
     if REPORT.with_borrow(Option::is_none) {
         return;
     }
-    let Some(session) = app.session().filter(|s| s.file() == Some(path)) else {
+    let Some(session) = app.session() else {
+        fail("erro: o álbum não abriu");
+        return;
+    };
+    let Some(path) = session.file() else {
         fail("erro: o álbum não abriu");
         return;
     };
     let count = session.spread_count();
     write(&format!("aberto: {} ({count} lâminas)", path.display()));
-    Timer::single_shot(crate::verify::SHOW_FOR, || {
-        // Fechando: um erro aqui só deixa a janela aberta até o tempo limite do CI.
-        let _ = slint::quit_event_loop();
-    });
+    p0::report_album_open_metrics(session.missing_scan_duration());
+    let keep_open = std::env::var("LAMINA_P0_KEEP_OPEN").is_ok_and(|value| value == "1");
+    if !keep_open {
+        Timer::single_shot(crate::verify::SHOW_FOR, || {
+            // Fechando: um erro aqui só deixa a janela aberta até o tempo limite do CI.
+            let _ = slint::quit_event_loop();
+        });
+    }
+}
+
+/// Registra a falha no modo de verificação, depois que a tentativa assíncrona terminou.
+pub(crate) fn report_failed() {
+    fail("erro: o álbum não abriu");
 }
 
 /// Na verificação escondida, se nada foi relatado ainda: grava o motivo e sai com 1.
@@ -172,18 +195,23 @@ fn note(line: &str) {
 }
 
 /// O que precisa viver até a janela fechar: o ouvinte do Mac e o temporizador dele.
-#[derive(Debug)]
 pub struct Listener {
     #[cfg(target_os = "macos")]
     _mac: mac::Mac,
+    _p0_request: Option<Timer>,
 }
 
 /// Começa a ouvir os arquivos do sistema; com a verificação escondida, marca o tempo limite e,
 /// fora do Mac, entrega o álbum do argumento.
 pub fn listen(app: &Shared, check: Option<Check>) -> Listener {
+    let mut p0_request = None;
     if let Some(check) = check {
-        REPORT.set(Some(check.report));
-        Timer::single_shot(WAIT_FOR, || fail("erro: nenhum arquivo chegou"));
+        REPORT.set(Some(check.report.clone()));
+        p0::report_window_ready();
+        p0_request = p0::request_timer(app, &check);
+        if p0_request.is_none() {
+            Timer::single_shot(WAIT_FOR, || fail("erro: nenhum arquivo chegou"));
+        }
         if check.changed {
             changed_album(&mut app.borrow_mut());
         }
@@ -194,6 +222,13 @@ pub fn listen(app: &Shared, check: Option<Check>) -> Listener {
     Listener {
         #[cfg(target_os = "macos")]
         _mac: mac::Mac::listen(app),
+        _p0_request: p0_request,
+    }
+}
+
+impl std::fmt::Debug for Listener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Listener")
     }
 }
 

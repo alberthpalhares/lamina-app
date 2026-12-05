@@ -1,0 +1,24 @@
+[package]
+name = "lamina-updates"
+description = "Regras de atualização e novidades do Lamina, sem janela nem instalador."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+image = { workspace = true }
+lamina-editor = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+lamina-core = { workspace = true }
+lamina-layout = { workspace = true }

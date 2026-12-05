@@ -163,8 +163,7 @@ fn colors_in(project: &Project, space: ColorSpace) -> Cow<'_, Project> {
         return Cow::Borrowed(project);
     }
     let mut copy = project.clone();
-    let cover = copy.cover.as_mut().map(|c| &mut c.content);
-    for spread in copy.spreads.iter_mut().chain(cover) {
+    let convert = |spread: &mut lamina_core::Spread| {
         spread.background = space.from_srgb(spread.background);
         spread.background_right = spread.background_right.map(|c| space.from_srgb(c));
         for frame in &mut spread.frames {
@@ -173,6 +172,12 @@ fn colors_in(project: &Project, space: ColorSpace) -> Cow<'_, Project> {
                 text.color = space.from_srgb(text.color);
             }
         }
+    };
+    for spread in copy.spreads_mut() {
+        convert(spread);
+    }
+    if let Some(cover) = copy.cover.as_mut() {
+        convert(&mut cover.content);
     }
     Cow::Owned(copy)
 }

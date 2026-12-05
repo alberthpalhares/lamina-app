@@ -122,11 +122,7 @@ fn al_b26_a_linha_de_comando_nao_le_o_arquivo() {
 
     // Nenhum fonte da linha de comando, do servidor da IA ou da IA cita o arquivo.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for dir in [
-        "lamina-cli/src",
-        "lamina-mcp/src",
-        "lamina-editor/src/agent",
-    ] {
+    for dir in ["lamina-cli/src", "lamina-mcp/src", "lamina-agent/src/agent"] {
         for source in sources(&root.join(dir)) {
             let code = std::fs::read_to_string(&source).unwrap();
             assert!(

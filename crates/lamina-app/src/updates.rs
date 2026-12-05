@@ -1,6 +1,6 @@
 //! Atualização automática (spec DS; ADR 0009): o [`Updater`] do editor com o Velopack, os
 //! trabalhos numa linha separada, a barra e os itens do menu Ajuda. As decisões são do
-//! `lamina_editor::updates`; aqui só a tradução.
+//! `lamina_updates`; aqui só a tradução.
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -8,10 +8,11 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lamina_editor::updates::{
-    Channel, Job, Outcome, Step, UpdateError, Updater, Version, restart_args, run,
+use lamina_editor::{HumanMessage, config_dir, guarded};
+use lamina_updates::{
+    Channel, Job, Outcome, Step, UPDATES_FILE, UpdateError, Updater, Updates, UpdatesStore,
+    Version, restart_args, run,
 };
-use lamina_editor::{HumanMessage, UPDATES_FILE, Updates, UpdatesStore, config_dir, guarded};
 use slint::Timer;
 use velopack::sources::{GithubSource, NoneSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions};
@@ -28,10 +29,14 @@ pub const CHECK_DELAY: Duration = Duration::from_secs(4);
 const SIMULATE: &str = "LAMINA_ATUALIZACAO";
 const SIMULATED_DOWNLOAD: Duration = Duration::from_secs(5);
 
-/// O canal do Velopack: um por sistema, porque a mesma release do GitHub leva os três.
+/// O canal do Velopack: por sistema e, no macOS, por arquitetura.
 fn channel_name(channel: Channel) -> String {
     let os = if cfg!(windows) {
         "win"
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "osx-arm64"
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        "osx-x64"
     } else if cfg!(target_os = "macos") {
         "osx"
     } else {

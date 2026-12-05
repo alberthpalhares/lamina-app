@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lamina_editor::agent::tools;
+use lamina_agent::tools;
 use serde_json::{Value, json};
 
 /// Versão do formato do manifesto.

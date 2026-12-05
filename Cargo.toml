@@ -19,11 +19,14 @@ lamina-layout = { path = "crates/lamina-layout" }
 lamina-render = { path = "crates/lamina-render" }
 lamina-export = { path = "crates/lamina-export" }
 lamina-editor = { path = "crates/lamina-editor" }
+lamina-updates = { path = "crates/lamina-updates" }
+lamina-approval = { path = "crates/lamina-approval" }
+lamina-agent = { path = "crates/lamina-agent" }
 lamina-mcp = { path = "crates/lamina-mcp" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 # `float_roundtrip`: ler de volta exatamente os números gravados (projeto salvo = projeto aberto).
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"

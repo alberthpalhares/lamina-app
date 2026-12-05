@@ -5,11 +5,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use lamina_editor::forms::short_path;
-use lamina_editor::{
-    APPROVAL_FILE, ApprovalForm, ApprovalStore, Human, approval_finished, approval_progress,
-    approval_replace, config_dir, generate_approval, guarded,
+use lamina_approval::{
+    APPROVAL_FILE, ApprovalForm, ApprovalStore, approval_progress, approval_replace,
+    check_approval, generate_approval_and_finish,
 };
+use lamina_editor::forms::short_path;
+use lamina_editor::{Human, config_dir, guarded};
 use slint::ComponentHandle;
 
 use crate::convert::model;
@@ -121,7 +122,7 @@ pub fn generate(app: &mut App) {
         return;
     };
     let ui = w.global::<ApprovalUi>();
-    match session.check_approval(&folder(&ui), &form(&ui).options(false)) {
+    match check_approval(session.album(), &folder(&ui), &form(&ui).options(false)) {
         Ok(check) => {
             let warned = !check.warnings.is_empty() || check.cover.is_some();
             let lines = check
@@ -174,6 +175,7 @@ pub fn run(app: &mut App, overwrite: bool) {
     let (folder, form) = (folder(&ui), form(&ui));
     session.set_approval_folder(&folder);
     let project = session.album_shared();
+    let (options, data, store) = (form.options(overwrite), form.data(), store());
     w.set_show_export(false);
     w.set_busy_text("Gerando…".into());
     app.editor.set_busy(true);
@@ -185,14 +187,9 @@ pub fn run(app: &mut App, overwrite: bool) {
         };
         // Uma falha inesperada também libera a janela (spec EH, regra 6).
         let result = guarded(|| {
-            generate_approval(
-                &project,
-                &folder,
-                &form.options(overwrite),
-                &cache,
-                &progress,
+            generate_approval_and_finish(
+                &project, &folder, &options, &cache, store, data, &progress,
             )
-            .map(|report| approval_finished(store(), form.data(), &report))
             .map_err(|e| e.human())
         })
         .and_then(|r| r);

@@ -108,3 +108,10 @@ fn lv_b20_o_codificador_jpeg_continua_o_mesmo() {
     // (regra 12), fica o de hoje. Os bytes iguais garantem 4:4:4, qualidade 95, DPI e perfil.
     check(ExportFormat::Jpeg, &JPEG);
 }
+
+#[test]
+fn p1_b5_exportacao_permanece_byte_a_byte_identica() {
+    check(ExportFormat::Jpeg, &JPEG);
+    check(ExportFormat::Pdf, &PDF);
+    check(ExportFormat::Tiff, &TIFF);
+}

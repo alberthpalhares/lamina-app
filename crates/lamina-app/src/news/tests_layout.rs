@@ -1,7 +1,7 @@
 //! O desenho da página com a janela de verdade, sem tela: o botão Fechar inteiro em qualquer tamanho e
 //! as capturas para conferir.
 
-use lamina_editor::updates::Version;
+use lamina_updates::Version;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, Model, Rgb8Pixel};
 

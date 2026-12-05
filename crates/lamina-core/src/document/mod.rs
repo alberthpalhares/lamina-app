@@ -26,6 +26,9 @@ mod paths;
 mod photo;
 mod print;
 mod project;
+mod shared;
+#[cfg(test)]
+mod shared_tests;
 mod text;
 mod turn;
 #[cfg(test)]
@@ -45,6 +48,7 @@ pub use paths::{lexical_path, relative_path, validate_project_name};
 pub use photo::{Orientation, Photo, PhotoAdjust};
 pub use print::{ExportPrefs, OutputFormat, PageLimits};
 pub use project::{CURRENT_SCHEMA_VERSION, DEFAULT_GAP, Project};
+pub use shared::Shared;
 pub use text::{
     DEFAULT_FONT, LINE_SPACING, MAX_TEXT_CHARS, TEXT_SIZE_PT, TextAlign, TextBox, TextRotation,
     TextVAlign, clean_text,

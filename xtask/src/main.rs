@@ -40,6 +40,7 @@ mod interface;
 mod layers;
 mod limpar;
 mod mcpb;
+mod p0;
 mod portao;
 mod sala_limpa;
 mod size;
@@ -72,6 +73,7 @@ fn main() -> ExitCode {
         "esquema" => esquema::run(),
         "espelho" => espelho::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "portao" => portao::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        "p0" => p0::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "fotos" => fotos::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "exemplo" => exemplo::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "versao" => versao::run(&std::env::args().skip(2).collect::<Vec<_>>()),
@@ -79,7 +81,7 @@ fn main() -> ExitCode {
         "limpar" => limpar::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => {
             eprintln!(
-                "uso: cargo xtask <verify | ciclo | conferir | layers | size | specs | asserts | erros | sala-limpa | cores | contraste | icones | esquema | portao | fotos | exemplo | versao | mcpb | limpar>"
+                "uso: cargo xtask <verify | ciclo | conferir | layers | size | specs | asserts | erros | sala-limpa | cores | contraste | icones | esquema | portao | p0 | fotos | exemplo | versao | mcpb | limpar>"
             );
             false
         }

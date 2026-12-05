@@ -1,13 +1,13 @@
 //! # lamina-mcp
 //!
 //! O controle do Lamina por IA pelo MCP (spec IA; ADR 0010). Este crate só traduz: as
-//! ferramentas, a execução e as recusas moram no `lamina-editor` ([`lamina_editor::agent`]), e o
+//! ferramentas, a execução e as recusas moram no `lamina-agent` ([`lamina_agent`]), e o
 //! que sai daqui é o protocolo, por stdio, sem rede. O `tokio` e o `rmcp` ficam presos aqui; os
 //! binários só chamam [`serve_stdio`].
 
 use std::path::PathBuf;
 
-use lamina_editor::agent::ToolError;
+use lamina_agent::ToolError;
 
 mod convert;
 mod prompts;

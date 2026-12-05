@@ -1,6 +1,8 @@
 //! Cenários da spec `specs/plano-de-laminas.md` (PL-B1 a PL-B9) e o teste de integridade.
 
-use lamina_core::{AlbumEdge, AlbumSpec, CaptureTime, Dpi, Edges, Mm, Photo, PhotoId, Project};
+use lamina_core::{
+    AlbumEdge, AlbumSpec, CaptureTime, Dpi, Edges, Mm, Photo, PhotoId, Project, Shared,
+};
 
 use super::*;
 
@@ -13,7 +15,7 @@ fn photos(list: &[(&str, Option<&str>)]) -> Vec<Photo> {
         let photo = project.photos.last_mut().unwrap();
         photo.taken_at = taken.map(|t| CaptureTime::from_exif(t).unwrap());
     }
-    project.photos
+    project.photos.into_iter().map(Shared::into_inner).collect()
 }
 
 /// `count` fotos a partir de `start` (EXIF), uma a cada `step` segundos, com nomes `prefixo_NN.jpg`.

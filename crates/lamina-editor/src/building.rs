@@ -151,7 +151,7 @@ pub fn build_unused(
     let built = auto_build(&sub, spreads, options)?;
     let mut out = built.project;
     crate::new_project::apply_look(&mut out);
-    let kept: Vec<Spread> = project
+    let kept = project
         .spreads
         .iter()
         .filter(|s| !is_empty(s))

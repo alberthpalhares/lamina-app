@@ -5,8 +5,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lamina_editor::motion::TimelineKey;
 use lamina_editor::motion::{CrossHit, cross_target};
+use lamina_editor::motion::{TimelineKey, with_position};
 use lamina_editor::{CrossTarget, DropPlace};
 
 use crate::state::App;
@@ -250,15 +250,6 @@ pub fn refresh_timeline(app: &mut App) {
         .line
         .sync(with_position(rows), |i| items[i].clone());
     crate::roll_connect::refresh_line(app);
-}
-
-/// As linhas da Sequência com a posição de cada uma junto da lâmina: um item que só andou (a foto
-/// levada para outra lâmina empurra os do meio) também é regravado, com o `x` novo (spec SQ).
-fn with_position<K>(rows: Vec<(K, usize)>) -> Vec<(K, (usize, usize))> {
-    rows.into_iter()
-        .enumerate()
-        .map(|(i, (key, spread))| (key, (spread, i)))
-        .collect()
 }
 
 #[cfg(test)]

@@ -38,11 +38,10 @@ mod hand_frames;
 mod layouts;
 mod learning;
 mod leave_album;
-mod models;
+pub mod models;
 mod mounting;
 mod moving;
 mod neutral;
-mod news;
 mod organize;
 mod organize_cmd;
 mod organize_moves;
@@ -259,11 +258,16 @@ impl Editor {
     /// sessão anterior continua como estava (JP-B11).
     pub fn open(&mut self, file: &Path) -> Result<(), EditorError> {
         let session = Session::open(file)?;
+        self.open_session(session);
+        Ok(())
+    }
+
+    /// Instala uma sessão já lida, por exemplo quando a leitura terminou em segundo plano.
+    pub fn open_session(&mut self, session: Session) {
         self.remember_current();
         self.forget_view();
         self.session = Some(session);
         self.after_open();
-        Ok(())
     }
 
     /// Passa a editar um álbum novo, ainda sem arquivo.

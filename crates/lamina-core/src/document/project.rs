@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AlbumLook, Border, ExportPrefs, Frame, FrameContent, FrameId, Mounting, PageLimits, Photo,
-    PhotoId, Spread, SpreadId, migration,
+    PhotoId, Shared, Spread, SpreadId, migration,
 };
 use crate::{ActivePages, AlbumSpec, CoreError, Mm, Rect, RelRect};
 
@@ -31,8 +31,10 @@ pub struct Project {
     /// Espaço entre fotos do álbum (as lâminas podem ter o seu; spec AP).
     #[serde(default = "default_gap")]
     pub gap: Mm,
-    pub photos: Vec<Photo>,
-    pub spreads: Vec<Spread>,
+    #[schemars(with = "Vec<Photo>")]
+    pub photos: Vec<Shared<Photo>>,
+    #[schemars(with = "Vec<Spread>")]
+    pub spreads: Vec<Shared<Spread>>,
     /// A ordem personalizada das fotos do painel (spec OF, beta 9.1): os ids na ordem que o
     /// fotógrafo montou arrastando. Vazia = sem ordem personalizada (usa a de captura).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -137,7 +139,7 @@ impl Project {
         height_px: u32,
     ) -> PhotoId {
         let id = PhotoId(self.take_id());
-        self.photos.push(Photo {
+        self.photos.push(Shared::new(Photo {
             id,
             path: path.into(),
             width_px,
@@ -146,13 +148,13 @@ impl Project {
             taken_at: None,
             camera: None,
             adjust: super::PhotoAdjust::default(),
-        });
+        }));
         id
     }
 
     pub fn add_spread(&mut self) -> SpreadId {
         let id = SpreadId(self.take_id());
-        self.spreads.push(Spread {
+        self.spreads.push(Shared::new(Spread {
             id,
             background: self.look.background,
             background_right: None,
@@ -161,7 +163,7 @@ impl Project {
             manual: false,
             model: None,
             blank: super::BlankPages::default(),
-        });
+        }));
         id
     }
 
@@ -209,20 +211,45 @@ impl Project {
         found
             .and_then(|i| self.photos.get(i))
             .or_else(|| self.photos.iter().find(|p| p.id == id))
+            .map(Shared::get)
             .ok_or(CoreError::UnknownPhoto(id))
+    }
+
+    /// A foto `index` pronta para edição. Se snapshots a compartilham, separa só este item.
+    pub fn photo_mut_at(&mut self, index: usize) -> Option<&mut Photo> {
+        self.photos.get_mut(index).map(Shared::make_mut)
+    }
+
+    /// As fotos prontas para edição, separando apenas as que forem tocadas pelo chamador.
+    pub fn photos_mut(&mut self) -> impl Iterator<Item = &mut Photo> {
+        self.photos.iter_mut().map(Shared::make_mut)
+    }
+
+    /// A lâmina `index` pronta para edição. Se snapshots a compartilham, separa só este item.
+    pub fn spread_mut_at(&mut self, index: usize) -> Option<&mut Spread> {
+        self.spreads.get_mut(index).map(Shared::make_mut)
+    }
+
+    /// As lâminas prontas para edição, separando apenas as que forem tocadas pelo chamador.
+    pub fn spreads_mut(&mut self) -> impl Iterator<Item = &mut Spread> {
+        self.spreads.iter_mut().map(Shared::make_mut)
     }
 
     pub fn spread(&self, id: SpreadId) -> Result<&Spread, CoreError> {
         self.spreads
             .iter()
             .find(|s| s.id == id)
+            .map(Shared::get)
             .ok_or(CoreError::UnknownSpread(id))
     }
 
     pub fn spread_mut(&mut self, id: SpreadId) -> Result<&mut Spread, CoreError> {
-        self.spreads
+        let index = self
+            .spreads
             .iter_mut()
-            .find(|s| s.id == id)
+            .position(|s| s.id == id)
+            .ok_or(CoreError::UnknownSpread(id))?;
+        self.spread_mut_at(index)
             .ok_or(CoreError::UnknownSpread(id))
     }
 

@@ -209,7 +209,7 @@ fn place(
                 factory,
             },
             Some(s),
-        ) = (&candidate.family, project.spreads.last_mut())
+        ) = (&candidate.family, project.spread_mut(spread).ok())
         {
             s.model = Some(crate::prefs::model_key(name, *mirrored, *factory));
         }
@@ -223,7 +223,7 @@ fn dress(
     spread: lamina_core::SpreadId,
     look: &crate::layouts::ModelLook,
 ) -> Result<(), BuildError> {
-    if let Some(s) = project.spreads.iter_mut().find(|s| s.id == spread) {
+    if let Ok(s) = project.spread_mut(spread) {
         for (frame, (border, radius)) in s.frames.iter_mut().zip(&look.styles) {
             frame.border = *border;
             frame.radius = *radius;

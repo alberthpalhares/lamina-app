@@ -1,5 +1,6 @@
 //! Comando `lamina plano`: importa uma pasta e mostra quais fotos vão em cada lâmina.
 
+use std::borrow::Borrow;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -44,10 +45,11 @@ pub fn role_name(role: SpreadRole) -> &'static str {
 }
 
 /// "a.jpg, b.jpg" ou, para muitas fotos, "a.jpg … f.jpg (6 fotos)".
-fn describe(folder: &Path, photos: &[Photo], ids: &[PhotoId]) -> String {
+fn describe<P: Borrow<Photo>>(folder: &Path, photos: &[P], ids: &[PhotoId]) -> String {
     let name = |id: &PhotoId| {
         photos
             .iter()
+            .map(Borrow::borrow)
             .find(|p| p.id == *id)
             .map_or_else(|| "?".to_owned(), |p| relative(folder, &p.path))
     };

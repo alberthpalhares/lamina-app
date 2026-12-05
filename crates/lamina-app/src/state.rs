@@ -8,8 +8,7 @@ use lamina_core::{PhotoId, Project};
 use lamina_editor::forms::photo_text;
 use lamina_editor::motion::{photo_rows, strip_rows};
 use lamina_editor::{
-    Cache, Editor, ExportCheck, Filter, PhotoItem, Session, guarded, photo_info, photos_title,
-    prepare_images, same_photo_list,
+    Cache, Editor, ExportCheck, Filter, Session, guarded, photo_info, photos_title, prepare_images,
 };
 use slint::{ComponentHandle, Image};
 
@@ -19,24 +18,7 @@ use crate::images::Images;
 use crate::mailbox::Mailbox;
 use crate::texts::SMALL;
 
-/// O que fazer depois da pergunta "Salvar as alterações?".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pending {
-    Close,
-    Open,
-    NewAlbum,
-    /// O início rápido: o álbum vazio com o tamanho padrão, sem assistente (spec IQ).
-    QuickStart,
-    /// "Reiniciar e atualizar" (spec DS, regra 5).
-    Update,
-    /// O álbum de exemplo (spec PC, regra 4).
-    Example,
-    /// Fechar o álbum e voltar à tela inicial; abrir o recente da posição dada (spec TI).
-    CloseAlbum,
-    OpenRecent(usize),
-    /// O álbum que o sistema entregou (duplo clique; spec MA, regra 4).
-    OpenReceived,
-}
+pub use lamina_editor::Pending;
 
 pub use crate::msg::Msg;
 
@@ -46,6 +28,8 @@ pub struct App {
     pub cache: Cache,
     pub tx: Mailbox,
     pub pending: Option<Pending>,
+    /// Identifica qual abertura assíncrona ainda pode substituir a sessão atual.
+    pub(crate) open_generation: crate::files::OpenGeneration,
     /// Pasta e número de fotos da janela "Novo álbum" aberta.
     pub new_folder: PathBuf,
     pub new_photos: usize,
@@ -63,7 +47,7 @@ pub struct App {
     /// A conferência da janela Exportar aberta (avisos que sobraram e arquivos que já existem).
     pub export_check: Option<ExportCheck>,
     /// A conferência da caixa da aprovação aberta (spec AC, regra 15).
-    pub approval_check: Option<lamina_editor::ApprovalCheck>,
+    pub approval_check: Option<lamina_approval::ApprovalCheck>,
     /// A caixa da capa aberta, com as fotos que nascem nela (spec CA).
     pub cover_form: Option<(
         lamina_editor::cover_form::CoverForm,
@@ -80,7 +64,7 @@ pub struct App {
     pub preset_target: i32,
     pub name_guard: lamina_editor::naming::ReplaceGuard,
     /// A atualização automática (spec DS): o estado e o instalador.
-    pub updates: lamina_editor::Updates,
+    pub updates: lamina_updates::Updates,
     pub updater: crate::updates::Shared,
     pub(crate) images: Images,
     /// Foto original sendo carregada para o modo recorte.
@@ -114,14 +98,8 @@ pub struct App {
     pub(crate) waits: crate::waits::Waits,
     /// As miniaturas dos recentes já lidas, pela data do arquivo (spec TI, regra 5).
     pub(crate) seen_thumbs: std::cell::RefCell<lamina_editor::recents::ThumbCache>,
-    list: Vec<PhotoItem>,
-    /// De que álbum e filtro veio `list`: mexer num quadro não refaz a lista (spec LV, regra 6).
-    list_from: Option<(
-        std::sync::Arc<Project>,
-        Filter,
-        lamina_editor::ordering::SortBy,
-    )>,
-    selected: Option<PhotoId>,
+    /// O navegador de fotos: qual lista, em que ordem e a selecionada (spec A2, bloco 6).
+    browser: lamina_editor::photo_browser::PhotoBrowser,
 }
 
 impl App {
@@ -130,13 +108,14 @@ impl App {
         let roll = crate::roll::RollState::new(&cache, &tx);
         let mut images = images;
         // As fotos nítidas da lâmina atual entram uma por quadro, como as colunas do rolo.
-        images.gated = true;
+        images.reveal.gate(true);
         App {
             window: window.as_weak(),
             editor,
             cache,
             tx,
             pending: None,
+            open_generation: crate::files::OpenGeneration::default(),
             new_folder: PathBuf::new(),
             new_photos: 0,
             wizard: None,
@@ -155,9 +134,9 @@ impl App {
             spec_export: lamina_core::ExportPrefs::default(),
             preset_target: 0,
             name_guard: lamina_editor::naming::ReplaceGuard::default(),
-            updates: lamina_editor::Updates::new(
-                lamina_editor::UpdatesStore::default(),
-                lamina_editor::updates::Version::default(),
+            updates: lamina_updates::Updates::new(
+                lamina_updates::UpdatesStore::default(),
+                lamina_updates::Version::default(),
                 false,
             ),
             updater: crate::updates::Shared::default(),
@@ -178,9 +157,7 @@ impl App {
             recover: Vec::new(),
             waits: crate::waits::Waits::default(),
             seen_thumbs: std::cell::RefCell::default(),
-            list: Vec::new(),
-            list_from: None,
-            selected: None,
+            browser: Default::default(),
         }
     }
 
@@ -190,7 +167,7 @@ impl App {
 
     /// Projeto novo na tela: limpa as imagens e gera as que faltam em segundo plano.
     pub fn project_changed(&mut self) {
-        self.selected = None;
+        self.browser.clear_selection();
         self.notice = self
             .session()
             .and_then(Session::missing_message)
@@ -264,27 +241,27 @@ impl App {
 
     /// As fotos na ordem em que o painel mostra agora.
     pub fn shown_photos(&self) -> Vec<PhotoId> {
-        self.list.iter().map(|p| p.id).collect()
+        self.browser.photos()
     }
 
     /// A foto da posição `i` da lista mostrada (sem copiar a lista).
     pub fn shown_at(&self, i: usize) -> Option<PhotoId> {
-        self.list.get(i).map(|p| p.id)
+        self.browser.at(i)
     }
 
     /// Quantas fotos o painel mostra agora.
     pub fn shown_count(&self) -> usize {
-        self.list.len()
+        self.browser.count()
     }
 
     /// Foto `index` do navegador, na lista mostrada agora.
     pub fn photo_at(&self, index: i32) -> Option<PhotoId> {
         let i = usize::try_from(index).ok()?;
-        self.list.get(i).map(|p| p.id)
+        self.browser.at(i)
     }
 
     pub fn select_photo(&mut self, id: Option<PhotoId>) {
-        self.selected = id;
+        self.browser.select(id);
         self.refresh_photos();
     }
 
@@ -332,26 +309,11 @@ impl App {
         let title = photos_title(session, self.editor.selection().len());
         let filter = self.editor.photo_filter();
         let missing = session.missing().to_vec();
-        // A ordem do critério do painel (spec OF, beta 9.1): captura, nome ou personalizada. O
-        // cache só vale para a mesma foto nas mesmas lâminas E o mesmo critério.
+        // A ordem do critério do painel (spec OF, beta 9.1): captura, nome ou personalizada.
+        // O navegador do editor decide se a lista é refeita (spec A2, bloco 6).
         let sort = self.editor.photo_sort();
-        // A ordem personalizada muda sem mexer nas lâminas: o cache também confere o
-        // photo_order do projeto.
-        let same = self
-            .list_from
-            .as_ref()
-            .is_some_and(|(from, seen, seen_sort)| {
-                *seen == filter
-                    && *seen_sort == sort
-                    && same_photo_list(from, &project)
-                    && (sort != lamina_editor::ordering::SortBy::Custom
-                        || from.photo_order == project.photo_order)
-            });
-        if !same {
-            self.list = lamina_editor::photo_list_sorted(&project, filter, sort);
-        }
-        self.list_from = Some((project.clone(), filter, sort));
-        let mut rows = photo_rows(&self.list, self.editor.selection(), filter);
+        self.browser.shown(&project, filter, sort);
+        let mut rows = photo_rows(self.browser.items(), self.editor.selection(), filter);
         for (id, row) in &mut rows {
             row.missing = missing.contains(id);
         }
@@ -375,11 +337,13 @@ impl App {
             Filter::Used => 1,
             Filter::Unused => 2,
         });
-        let selected = self
-            .selected
-            .and_then(|id| self.list.iter().position(|p| p.id == id));
+        let selected = self.browser.selected_index();
         w.set_selected_photo(selected.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
-        let info = self.selected.and_then(|id| photo_info(&project, id));
+        let info = self
+            .browser
+            .selected_index()
+            .and_then(|i| self.browser.at(i))
+            .and_then(|id| photo_info(&project, id));
         w.set_info_photo(info.map(|i| photo_text(&i)).unwrap_or_default().into());
     }
 }

@@ -91,6 +91,19 @@ fn eh_b3_album_danificado() {
 }
 
 #[test]
+fn p2_b3_falha_ao_abrir_preserva_album_atual() {
+    let (base, mut editor, file) = editor_with_album();
+    let broken = base.path("album/quebrado.lamina");
+    std::fs::write(&broken, "isto não é um álbum").unwrap();
+
+    assert!(matches!(editor.open(&broken), Err(EditorError::File(_))));
+    assert_eq!(
+        editor.session().and_then(|session| session.file()),
+        Some(file.as_path())
+    );
+}
+
+#[test]
 fn eh_b4_album_de_versao_mais_nova() {
     let (base, mut editor, file) = editor_with_album();
     let text = std::fs::read_to_string(&file).unwrap();

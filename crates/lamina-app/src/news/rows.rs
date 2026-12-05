@@ -1,6 +1,6 @@
 //! Uma novidade do `lamina-editor` vira uma linha ou um cartão da página.
 
-use lamina_editor::updates::news::{NewsEntry, NewsKind, TryNow, animates, video_address};
+use lamina_updates::news::{NewsEntry, NewsKind, TryNow, animates, video_address};
 
 use super::covers::Covers;
 use super::embedded;

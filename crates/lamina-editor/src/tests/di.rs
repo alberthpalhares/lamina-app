@@ -175,10 +175,10 @@ fn di_b9_uma_miniatura_grande_so() {
     assert!(!path(&first).exists(), "a do álbum anterior sai");
     let last = path(&second);
     let big = read_thumbnail(&last).unwrap();
-    assert_eq!(big.width.max(big.height), RESUME_SIDE);
+    assert_eq!(big.width().max(big.height()), RESUME_SIDE);
     for file in [&first, &second] {
         let small = read_thumbnail(&editor.recents().thumb_path(file).unwrap()).unwrap();
-        assert_eq!(small.width.max(small.height), THUMB_SIDE);
+        assert_eq!(small.width().max(small.height()), THUMB_SIDE);
     }
     // Saindo da lista, a grande sai junto.
     let index = editor

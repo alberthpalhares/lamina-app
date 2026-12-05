@@ -1,0 +1,25 @@
+[package]
+name = "lamina-approval"
+description = "Regras e orquestração da aprovação do cliente no Lamina."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+lamina-core = { workspace = true }
+lamina-media = { workspace = true }
+lamina-export = { workspace = true }
+lamina-editor = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
+
+[lints]
+workspace = true

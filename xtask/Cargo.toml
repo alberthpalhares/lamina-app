@@ -11,7 +11,10 @@ publish = false
 [dependencies]
 lamina-core = { workspace = true }
 # O catálogo das ferramentas da IA, de onde sai o manifesto do pacote do Claude Desktop (spec IA).
+lamina-agent = { workspace = true }
 lamina-editor = { workspace = true }
+lamina-updates = { workspace = true }
+lamina-export = { workspace = true }
 # Ler as fotos do álbum de exemplo já viradas e em sRGB (spec PC, `cargo xtask exemplo`).
 lamina-media = { workspace = true }
 # Montar o álbum de exemplo com a montagem automática (spec PC).

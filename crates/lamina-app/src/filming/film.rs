@@ -114,6 +114,11 @@ impl Film {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn app(&self) -> &Shared {
+        &self.app
+    }
+
     /// Abre o álbum do roteiro; os arquivos dele ficam em `folder`.
     pub fn open_album(&self, opening: Opening, folder: &Path) -> Result<(), FilmError> {
         let mut app = self.app.borrow_mut();
@@ -122,7 +127,7 @@ impl Film {
                 let source = welcome::example_source();
                 let file = prepare_example(&source, folder)
                     .map_err(|reason| FilmError::Window(reason.to_string()))?;
-                files::open_file(&mut app, &file);
+                files::open_file_sync(&mut app, &file);
             }
             Opening::Empty => {
                 let target = folder.join("album-vazio.lamina");

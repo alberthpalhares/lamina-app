@@ -56,12 +56,15 @@ impl Editor {
             }
             // Ordena pelo critério, mas só as fotos da aba atual.
             let in_tab: std::collections::HashSet<PhotoId> = capture.iter().copied().collect();
-            let ordered: Vec<PhotoId> =
-                sorted(project.photos.iter(), self.photo_sort, &project.photo_order)
-                    .into_iter()
-                    .map(|p| p.id)
-                    .filter(|id| in_tab.contains(id))
-                    .collect();
+            let ordered: Vec<PhotoId> = sorted(
+                project.photos.iter().map(lamina_core::Shared::get),
+                self.photo_sort,
+                &project.photo_order,
+            )
+            .into_iter()
+            .map(|p| p.id)
+            .filter(|id| in_tab.contains(id))
+            .collect();
             ordered
         })
     }

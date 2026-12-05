@@ -203,7 +203,11 @@ pub fn mirror(project: &mut Project, index: usize) -> Result<(), CoreError> {
         frame.rect = RelRect::new(x, r.y(), r.width(), r.height())?;
     }
     // A marca vai junto com o conteúdo (spec PB, regra 9).
-    std::mem::swap(&mut spread.blank.left, &mut spread.blank.right);
+    let blank = spread.blank;
+    spread.blank = lamina_core::BlankPages {
+        left: blank.right,
+        right: blank.left,
+    };
     Ok(())
 }
 

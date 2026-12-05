@@ -5,10 +5,8 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use lamina_core::{PhotoId, Project};
-use serde_json::json;
 
 use super::common::Base;
-use super::ia_common::Lab;
 use crate::relink_moved::take_reads;
 use crate::relink_text::{PLUG_IN, relink_view};
 use crate::{Editor, Located, Session, locate, missing_folders, search_moved, still_missing};
@@ -282,23 +280,6 @@ fn rf_b10_conectar_o_disco_e_tentar_de_novo_nao_vira_edicao() {
     assert!(s.missing().is_empty());
     assert!(!s.is_dirty());
     assert_eq!(s.history_list().steps.len(), steps);
-}
-
-#[test]
-fn rf_b11_a_ia_usa_a_mesma_procura() {
-    let (base, file) = wedding(8);
-    let new = base.path("ssd/Casamento");
-    move_dir(&base.path("fotos/Casamento"), &new);
-    strangers(&new, 20);
-    let mut lab = Lab::new(&base, vec![base.dir.path().to_path_buf()], false);
-    lab.ok("abrir_album", json!({ "caminho": file }));
-    take_reads();
-    let reply = lab.ok(
-        "reencontrar_fotos",
-        json!({ "pasta": new.display().to_string() }),
-    );
-    assert_eq!(reply.data["reencontradas"], 8);
-    assert_eq!(take_reads(), 8);
 }
 
 #[test]

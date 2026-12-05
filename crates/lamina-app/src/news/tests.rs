@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lamina_editor::updates::Version;
-use lamina_editor::updates::news::{animates, cover};
+use lamina_updates::Version;
+use lamina_updates::news::{animates, cover};
 use slint::platform::WindowEvent;
 use slint::{LogicalPosition, Model};
 
