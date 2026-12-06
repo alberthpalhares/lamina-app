@@ -105,6 +105,7 @@ jobs:
         env:
           # Mantém a release alinhada ao perfil de tamanho macOS em validação no gate P4.
           CARGO_PROFILE_DIST_STRIP: symbols
+          CARGO_PROFILE_DIST_OPT_LEVEL: s
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo build --profile dist -p lamina-app -p lamina-cli --target aarch64-apple-darwin
@@ -410,4 +411,3 @@ jobs:
             if [ -e "$alvo" ]; then echo "ok  $alvo"; else echo "FALTA  $alvo"; falhou=1; fi
           done
           exit $falhou
-

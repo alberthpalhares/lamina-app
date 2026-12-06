@@ -241,6 +241,8 @@ jobs:
     env:
       # A fatia Mac é um binário de distribuição: tirar a tabela de símbolos reduz o download.
       CARGO_PROFILE_DIST_STRIP: symbols
+      # Experimento P4: otimizar para tamanho apenas no empacotamento macOS.
+      CARGO_PROFILE_DIST_OPT_LEVEL: s
       VPK: "1.2.161"
     steps:
       - uses: actions/checkout@v4
@@ -413,4 +415,3 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           rust-version: 1.99.0
-
