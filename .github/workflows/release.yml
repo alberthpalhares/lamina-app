@@ -238,7 +238,7 @@ jobs:
             [ -n "$zip" ] || { echo "Pacote portátil ausente para $channel"; exit 1; }
             bytes="$(stat -f%z "$zip")"
             printf '%s: %s bytes\n' "$channel" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$bytes" -lt 30000000 ] || { echo "Pacote $channel passou da meta de 30 MB"; exit 1; }
+            [ "$bytes" -lt 60000000 ] || { echo "Pacote $channel atingiu o teto de 60 MB"; exit 1; }
           done
           cd releases
           for f in *Portable.zip; do

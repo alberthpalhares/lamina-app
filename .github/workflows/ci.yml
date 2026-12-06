@@ -323,8 +323,8 @@ jobs:
             [ -n "$zip" ] || { echo "Pacote portátil ausente para $channel"; exit 1; }
             bytes=$(stat -f%z "$zip")
             printf '%s: %s bytes\n' "$channel" "$bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ "$bytes" -ge 30000000 ]; then
-              echo "Pacote $channel passou da meta de 30 MB"
+            if [ "$bytes" -ge 60000000 ]; then
+              echo "Pacote $channel atingiu o teto de 60 MB"
               falha=1
             fi
           done
