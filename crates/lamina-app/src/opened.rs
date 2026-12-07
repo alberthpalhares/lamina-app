@@ -7,8 +7,9 @@
 
 mod p0;
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use lamina_editor::received::Received;
@@ -18,9 +19,9 @@ use crate::Shared;
 use crate::files;
 use crate::state::{App, Pending};
 
+static REPORT: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
 thread_local! {
-    /// O relatório de `--verificar-abertura`, se é essa a chamada.
-    static REPORT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// O relatório já foi escrito (o tempo limite não escreve por cima).
     static REPORTED: Cell<bool> = const { Cell::new(false) };
 }
@@ -67,6 +68,24 @@ pub fn requested() -> Option<Check> {
 /// Marca a janela e o editor prontos, antes de entregar o arquivo ao fluxo normal de abertura.
 pub fn mark_window_ready() {
     p0::mark_window_ready();
+}
+
+/// Instrumenta o pedido de preparação das imagens para a coleta B4 opt-in.
+pub(crate) fn memory_mark(mark: &str, fields: &str) {
+    p0::memory_mark(mark, fields);
+}
+
+pub(crate) fn memory_metrics_enabled() -> bool {
+    p0::memory_metrics_enabled()
+}
+
+pub(crate) fn memory_progress_steps(total: usize, resolved: usize, emitted: u8) -> (u8, Vec<u8>) {
+    p0::progress_steps(total, resolved, emitted)
+}
+
+/// Gera imagens em segundo plano, preservando o tratamento de pânico do fluxo normal.
+pub(crate) fn prepare_images(project: &lamina_core::Project, cache: &lamina_editor::Cache) {
+    p0::prepare_images(project, cache);
 }
 
 /// O argumento da linha de comando (Windows, Linux e a volta depois de atualizar). O `-psn_` que
@@ -122,7 +141,7 @@ pub fn proceed(app: &mut App) {
 /// Na verificação escondida com alterações: anota a pergunta e responde "Não salvar", pelo
 /// mesmo caminho do botão (`files::answer`).
 fn answer_for_check(app: &mut App) {
-    if REPORT.with_borrow(Option::is_none) || app.pending != Some(Pending::OpenReceived) {
+    if report_path().is_none() || app.pending != Some(Pending::OpenReceived) {
         return;
     }
     note("pergunta: Salvar as alterações? → Não salvar");
@@ -135,7 +154,7 @@ fn open(app: &mut App, path: &Path) {
 
 /// Na verificação escondida: o álbum abriu? Grava o relatório e fecha depois de mostrar.
 pub(crate) fn report_opened(app: &App) {
-    if REPORT.with_borrow(Option::is_none) {
+    if report_path().is_none() {
         return;
     }
     let Some(session) = app.session() else {
@@ -165,7 +184,7 @@ pub(crate) fn report_failed() {
 
 /// Na verificação escondida, se nada foi relatado ainda: grava o motivo e sai com 1.
 fn fail(line: &str) {
-    if REPORT.with_borrow(Option::is_some) && !REPORTED.get() {
+    if report_path().is_some() && !REPORTED.get() {
         write(line);
         std::process::exit(1);
     }
@@ -179,19 +198,14 @@ fn write(line: &str) {
 
 /// Uma linha a mais no relatório.
 fn note(line: &str) {
-    REPORT.with_borrow(|report| {
-        let Some(report) = report else {
-            return;
-        };
-        let result = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(report)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()));
-        if let Err(e) = result {
-            eprintln!("--verificar-abertura: {}: {e}", report.display());
-        }
-    });
+    let Some(report) = report_path() else { return };
+    if let Err(e) = p0::append_report_line(&report, line) {
+        eprintln!("--verificar-abertura: {}: {e}", report.display());
+    }
+}
+
+fn report_path() -> Option<PathBuf> {
+    REPORT.get()?.lock().ok()?.clone()
 }
 
 /// O que precisa viver até a janela fechar: o ouvinte do Mac e o temporizador dele.
@@ -206,7 +220,10 @@ pub struct Listener {
 pub fn listen(app: &Shared, check: Option<Check>) -> Listener {
     let mut p0_request = None;
     if let Some(check) = check {
-        REPORT.set(Some(check.report.clone()));
+        *REPORT
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(check.report.clone());
         p0::report_window_ready();
         p0_request = p0::request_timer(app, &check);
         if p0_request.is_none() {
@@ -295,3 +312,4 @@ mod mac {
         }
     }
 }
+

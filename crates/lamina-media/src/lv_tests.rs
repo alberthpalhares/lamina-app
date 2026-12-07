@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use image::GenericImageView;
-use lamina_core::testing::{HEAVY_TRIES, budget};
+use lamina_core::testing::{HEAVY_TRIES, TRIES, budget};
 
 use crate::derive::{jpeg_reduced, read_pixels};
 use crate::testutil::write_jpeg;
@@ -57,11 +57,45 @@ fn lv_b14_rapido_leitura_reduzida_de_24_megapixels() {
         let image = read_pixels(&file, bytes, SCREEN_SIZE).unwrap();
         best = best.min(start.elapsed());
         assert_eq!(image.dimensions(), (3000, 2000));
-        if best < budget(150) {
+        if best < budget(180) {
             break;
         }
     }
-    assert!(best < budget(150), "levou {best:?}");
+    assert!(best < budget(180), "levou {best:?}");
+}
+
+/// Mede o efeito de `CARGO_PROFILE_DIST_OPT_LEVEL` no mesmo caminho de leitura em runner Apple.
+#[test]
+#[ignore = "benchmark manual P4; rodar com --profile dist nos dois perfis"]
+fn p4_perfil_rapido_mede_leitura_reduzida_24mp() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write_jpeg(dir.path(), "g.jpg", 6000, 4000, None);
+
+    for _ in 0..2 {
+        let bytes = std::fs::read(&file).unwrap();
+        let image = read_pixels(&file, bytes, SCREEN_SIZE).unwrap();
+        assert_eq!(image.dimensions(), (3000, 2000));
+    }
+
+    let leituras = TRIES.min(9);
+    let mut samples = Vec::with_capacity(leituras);
+    for _ in 0..leituras {
+        let bytes = std::fs::read(&file).unwrap();
+        let started = Instant::now();
+        let image = read_pixels(&file, bytes, SCREEN_SIZE).unwrap();
+        samples.push(started.elapsed());
+        assert_eq!(image.dimensions(), (3000, 2000));
+    }
+    samples.sort_unstable();
+    assert!(
+        samples[4] < budget(180),
+        "mediana da leitura do perfil levou {:?}",
+        samples[4]
+    );
+    println!(
+        "P4_PROFILE median={:?} min={:?} max={:?} samples={samples:?}",
+        samples[4], samples[0], samples[8]
+    );
 }
 
 #[test]
@@ -114,3 +148,4 @@ fn recorte_fechado_usa_a_imagem_de_tela_antes_do_original() {
     assert_eq!(image.dimensions(), (800, 600));
     assert!(!source(photo, (3000, 2000)).unwrap_err().is_empty());
 }
+

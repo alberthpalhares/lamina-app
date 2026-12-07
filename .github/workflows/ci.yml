@@ -30,6 +30,10 @@ on:
         description: "P4: empacotar e testar canais universal, Apple Silicon e Intel"
         type: boolean
         default: false
+      p4_velocidade:
+        description: "P4: comparar velocidade de leitura JPEG nos perfis dist opt-level 3 e s, em Apple Silicon e Intel"
+        type: boolean
+        default: false
 
 # Um commit novo cancela a rodada anterior do mesmo PR ou branch.
 concurrency:
@@ -344,6 +348,47 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  p4_velocidade_macos:
+    name: P4 velocidade (${{ matrix.arquitetura }})
+    if: ${{ !github.event.repository.private && github.event_name == 'workflow_dispatch' && inputs.p4_velocidade }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arquitetura: Apple Silicon
+          - runner: macos-15-intel
+            arquitetura: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Comparar perfis dist na mesma máquina
+        shell: bash
+        run: |
+          set -euo pipefail
+          medir() {
+            perfil="$1"
+            rotulo="$2"
+            saida=$(CARGO_PROFILE_DIST_OPT_LEVEL="$perfil" cargo test --profile dist -p lamina-media \
+              p4_perfil_rapido_mede_leitura_reduzida_24mp -- --ignored --nocapture 2>&1)
+            printf '%s\n' "$saida"
+            mediana=$(printf '%s\n' "$saida" | sed -n 's/.*P4_PROFILE median=\([0-9.]*\)ms.*/\1/p' | tail -n 1)
+            [ -n "$mediana" ] || { echo "Mediana ausente para opt-level=$perfil"; exit 1; }
+            printf -v "median_$rotulo" '%s' "$mediana"
+            echo "${rotulo}_median_ms=$mediana" >> "$GITHUB_OUTPUT"
+          }
+          medir 3 referencia
+          medir s tamanho
+          delta=$(awk -v base="$median_referencia" -v novo="$median_tamanho" \
+            'BEGIN { printf "%.2f", ((novo / base) - 1) * 100 }')
+          printf 'Perfil dist opt-level=3: %s ms; opt-level=s: %s ms; variação: %s%%\n' \
+            "$median_referencia" "$median_tamanho" "$delta" | tee -a "$GITHUB_STEP_SUMMARY"
+
   p4-fumaca-macos:
     name: P4 fumaça (${{ matrix.arquitetura }})
     needs: p4_pacotes_macos
@@ -415,3 +460,4 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           rust-version: 1.99.0
+

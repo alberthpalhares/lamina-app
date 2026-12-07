@@ -78,7 +78,11 @@ pub fn message(app: &mut App, msg: Msg) {
                 crate::photo_view::refresh(app);
             }
         }
-        Msg::Thumb { epoch, id, pixels } => app.images.thumb_arrived(epoch, id, pixels),
+        Msg::Thumb { epoch, id, pixels } => {
+            if let Some(project) = app.session().map(|session| session.project_shared()) {
+                app.images.thumb_arrived(epoch, id, pixels, &project);
+            }
+        }
         Msg::SpreadImage(painted) => crate::roll::arrived(app, *painted),
         Msg::Original(id, pixels) => crate::crop::original_ready(app, id, pixels),
         Msg::Exporting(..) | Msg::Exported(..) => crate::export::message(app, msg),
@@ -105,3 +109,4 @@ fn failed(app: &mut App, problem: &lamina_editor::HumanMessage) {
     app.loading = None;
     show_error(app, problem);
 }
+

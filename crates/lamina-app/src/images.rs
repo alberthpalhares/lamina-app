@@ -5,7 +5,7 @@
 //! As miniaturas também vêm de um trabalhador, pedidas por lista, e só um número limitado das
 //! que nenhuma lista pede fica na memória (spec TR, regras 6 a 8; `ThumbPlan` do editor).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lamina_core::{FrameContent, PhotoId, Project};
 use lamina_editor::{Arrival, Cache, ScreenPlan, ThumbList, ThumbPlan};
@@ -43,6 +43,14 @@ pub struct Images {
     original: Option<(PhotoId, Image)>,
     /// Chegou foto nítida nova desde o último desenho da lâmina.
     pub(crate) arrived: bool,
+    /// Contadores somente para a primeira solicitação do álbum no modo P0 opt-in.
+    memory_thumb_total: Option<usize>,
+    memory_thumb_ids: Option<HashSet<PhotoId>>,
+    memory_prepare_finished: bool,
+    /// Adia o recheck até todas as leituras iniciadas antes do preparo responderem.
+    thumb_recheck_after_pending: bool,
+    memory_thumb_emitted: u8,
+    memory_thumb_settled: bool,
     /// A lâmina está deslizando: as fotos nítidas que chegam esperam o fim (MV-B26).
     pub(crate) reveal: lamina_editor::photo_reveal::Reveal,
     /// Com o rolo (spec RL, regra 9): as fotos nítidas da lâmina viva entram uma por quadro depois
@@ -69,6 +77,12 @@ impl Images {
             fresh: Vec::new(),
             original: None,
             arrived: false,
+            memory_thumb_total: None,
+            memory_thumb_ids: None,
+            memory_prepare_finished: false,
+            thumb_recheck_after_pending: false,
+            memory_thumb_emitted: 0,
+            memory_thumb_settled: false,
             reveal: Default::default(),
             viewed: HashMap::new(),
             view_asked: std::collections::HashSet::new(),
@@ -92,6 +106,12 @@ impl Images {
             fresh: Vec::new(),
             original: None,
             arrived: false,
+            memory_thumb_total: None,
+            memory_thumb_ids: None,
+            memory_prepare_finished: false,
+            thumb_recheck_after_pending: false,
+            memory_thumb_emitted: 0,
+            memory_thumb_settled: false,
             reveal: Default::default(),
             viewed: HashMap::new(),
             view_asked: std::collections::HashSet::new(),
@@ -103,6 +123,12 @@ impl Images {
         self.epoch += 1;
         self.thumb_epoch += 1;
         self.plan = ScreenPlan::default();
+        self.memory_thumb_total = None;
+        self.memory_thumb_ids = None;
+        self.memory_prepare_finished = false;
+        self.thumb_recheck_after_pending = false;
+        self.memory_thumb_emitted = 0;
+        self.memory_thumb_settled = false;
         self.screens.clear();
         self.held.clear();
         self.thumbs.clear();
@@ -132,8 +158,24 @@ impl Images {
     /// pedidas de novo.
     pub fn recheck(&mut self, project: &Project) {
         self.plan.recheck();
+        if self.thumb_plan.pending() > 0 {
+            self.thumb_recheck_after_pending = true;
+            if self.memory_thumb_total.is_some() {
+                self.memory_prepare_finished = false;
+            }
+            return;
+        }
+        self.retry_missing_thumbs(project);
+    }
+
+    fn retry_missing_thumbs(&mut self, project: &Project) {
+        self.thumb_recheck_after_pending = false;
+        if self.memory_thumb_total.is_some() {
+            self.memory_prepare_finished = true;
+        }
         let again = self.thumb_plan.recheck();
         self.ask_thumbs(project, &again);
+        self.update_memory_thumb_progress();
     }
 
     /// A miniatura da foto, se já chegou (a lista pede antes, por [`Images::thumbs_for`]).
@@ -180,7 +222,32 @@ impl Images {
         ids.extend(extra.iter().take(PANEL_PHOTOS));
         ids.sort_unstable();
         ids.dedup();
-        self.thumbs_for(ThumbList::Album, project, &ids)
+        if crate::opened::memory_metrics_enabled() && self.memory_thumb_total.is_none() {
+            let loaded = ids.iter().filter(|id| self.thumbs.contains_key(id)).count();
+            self.memory_thumb_total = Some(ids.len());
+            self.memory_thumb_ids = Some(ids.iter().copied().collect());
+            crate::opened::memory_mark(
+                "album_thumbs_requested",
+                &format!(
+                    "requested={} loaded={loaded} pending={}",
+                    ids.len(),
+                    ids.len().saturating_sub(loaded)
+                ),
+            );
+            if ids.is_empty() {
+                self.memory_thumb_settled = true;
+                self.emit_memory_thumb_progress(0, 0, 0);
+                crate::opened::memory_mark(
+                    "album_thumbs_settled",
+                    "requested=0 loaded=0 pending=0 missing=0",
+                );
+            }
+        }
+        let images = self.thumbs_for(ThumbList::Album, project, &ids);
+        if self.memory_thumb_total.is_some() {
+            self.update_memory_thumb_progress();
+        }
+        images
     }
 
     fn ask_thumbs(&self, project: &Project, ids: &[PhotoId]) {
@@ -192,7 +259,13 @@ impl Images {
     }
 
     /// Uma miniatura chegou do trabalhador (`None`: não há no cache).
-    pub fn thumb_arrived(&mut self, epoch: u64, id: PhotoId, pixels: Option<ThumbPixels>) {
+    pub fn thumb_arrived(
+        &mut self,
+        epoch: u64,
+        id: PhotoId,
+        pixels: Option<ThumbPixels>,
+        project: &Project,
+    ) {
         if epoch != self.thumb_epoch {
             return;
         }
@@ -203,6 +276,50 @@ impl Images {
         if let (true, Some(pixels)) = (keep, pixels) {
             self.thumbs.insert(id, Image::from_rgb8(pixels));
             self.fresh.push(id);
+        }
+        if self.thumb_recheck_after_pending && self.thumb_plan.pending() == 0 {
+            self.retry_missing_thumbs(project);
+        }
+        self.update_memory_thumb_progress();
+    }
+
+    fn update_memory_thumb_progress(&mut self) {
+        let Some(total) = self.memory_thumb_total else {
+            return;
+        };
+        if self.memory_thumb_settled {
+            return;
+        }
+        let pending = self.thumb_plan.pending().min(total);
+        let loaded = self.memory_thumb_ids.as_ref().map_or(0, |ids| {
+            ids.iter().filter(|id| self.thumbs.contains_key(id)).count()
+        });
+        let (resolved, settled) =
+            memory_progress_counts(total, pending, loaded, self.memory_prepare_finished);
+        let missing = resolved.saturating_sub(loaded);
+        self.emit_memory_thumb_progress(total, resolved, loaded);
+        if settled {
+            self.memory_thumb_settled = true;
+            crate::opened::memory_mark(
+                "album_thumbs_settled",
+                &format!("requested={total} loaded={loaded} pending=0 missing={missing}"),
+            );
+        }
+    }
+
+    fn emit_memory_thumb_progress(&mut self, total: usize, resolved: usize, loaded: usize) {
+        let pending = total.saturating_sub(resolved);
+        let missing = resolved.saturating_sub(loaded);
+        let (emitted, steps) =
+            crate::opened::memory_progress_steps(total, resolved, self.memory_thumb_emitted);
+        self.memory_thumb_emitted = emitted;
+        for percent in steps {
+            crate::opened::memory_mark(
+                "album_thumbs_progress",
+                &format!(
+                    "percent={percent} requested={total} loaded={loaded} pending={pending} missing={missing}"
+                ),
+            );
         }
     }
 
@@ -420,6 +537,22 @@ impl Images {
     }
 }
 
+fn memory_progress_counts(
+    total: usize,
+    pending: usize,
+    loaded: usize,
+    prepare_finished: bool,
+) -> (usize, bool) {
+    let loaded = loaded.min(total);
+    let resolved = if prepare_finished {
+        total.saturating_sub(pending.min(total))
+    } else {
+        loaded
+    };
+    let settled = pending == 0 && (prepare_finished || loaded == total);
+    (resolved, settled)
+}
+
 /// Depois de tratar as mensagens: as linhas das miniaturas que chegaram são trocadas e, se chegou
 /// foto nítida, a lâmina é redesenhada uma vez só — já com as fotos da lâmina atual reveladas
 /// (sem esperar um quadro novo, que com a janela parada não vinha).
@@ -456,6 +589,14 @@ mod tests {
     use super::*;
     use lamina_core::{Crop, RelRect};
 
+    #[test]
+    fn mm_b3_miniaturas_ausentes_aguardam_o_fim_do_preparo() {
+        assert_eq!(memory_progress_counts(1000, 0, 0, false), (0, false));
+        assert_eq!(memory_progress_counts(1000, 1000, 0, true), (0, false));
+        assert_eq!(memory_progress_counts(1000, 0, 1000, false), (1000, true));
+        assert_eq!(memory_progress_counts(1000, 0, 0, true), (1000, true));
+    }
+
     fn foto() -> (PhotoId, Image) {
         let spec = lamina_core::AlbumSpec::new(
             lamina_core::Mm::from_cm(30.0),
@@ -467,6 +608,37 @@ mod tests {
         let id = project.add_photo("foto.jpg", 10, 10);
         let pixels = SharedPixelBuffer::<Rgba8Pixel>::new(1, 1);
         (id, Image::from_rgba8(pixels))
+    }
+
+    #[test]
+    fn lv_b21_reconfere_miniaturas_depois_da_leva_inicial_sem_loop() {
+        let cm = lamina_core::Mm::from_cm(30.0);
+        let spec =
+            lamina_core::AlbumSpec::new(cm, cm, lamina_core::Dpi::new(300).unwrap()).unwrap();
+        let mut project = lamina_core::Project::new("cache frio", spec);
+        let ids: Vec<_> = (0..2)
+            .map(|i| project.add_photo(format!("{i}.jpg"), 10, 10))
+            .collect();
+        let mut images = Images::new_for_test();
+        assert_eq!(images.thumb_plan.want(ThumbList::Album, &ids).load, ids);
+
+        // O preparo termina enquanto as duas leituras iniciais ainda estão na fila.
+        images.recheck(&project);
+        assert!(images.thumb_recheck_after_pending);
+        images.thumb_arrived(0, ids[0], None, &project);
+        assert_eq!(images.thumbs_pending(), 1);
+        images.thumb_arrived(0, ids[1], None, &project);
+        assert!(!images.thumb_recheck_after_pending);
+        assert_eq!(images.thumbs_pending(), 2, "uma única segunda tentativa");
+
+        for &id in &ids {
+            images.thumb_arrived(0, id, None, &project);
+        }
+        assert_eq!(
+            images.thumbs_pending(),
+            0,
+            "foto ilegível não entra em loop"
+        );
     }
 
     #[test]
@@ -589,3 +761,4 @@ mod tests {
         );
     }
 }
+

@@ -7,9 +7,7 @@ use std::path::PathBuf;
 use lamina_core::{PhotoId, Project};
 use lamina_editor::forms::photo_text;
 use lamina_editor::motion::{photo_rows, strip_rows};
-use lamina_editor::{
-    Cache, Editor, ExportCheck, Filter, Session, guarded, photo_info, photos_title, prepare_images,
-};
+use lamina_editor::{Cache, Editor, ExportCheck, Filter, Session, photo_info, photos_title};
 use slint::{ComponentHandle, Image};
 
 use crate::AppWindow;
@@ -175,9 +173,13 @@ impl App {
         if let Some(session) = self.session() {
             let project = session.project_shared();
             let (cache, tx) = (self.cache.clone(), self.tx.clone());
+            crate::opened::memory_mark(
+                "prepare_images_queued",
+                &format!("photos={}", project.photos.len()),
+            );
             std::thread::spawn(move || {
                 // Uma falha inesperada vai para o registro; a janela segue com o que tem.
-                let _ = guarded(|| prepare_images(&project, 0, &cache));
+                crate::opened::prepare_images(&project, &cache);
                 // Se a janela já fechou, não há a quem avisar.
                 let _ = tx.send(Msg::ImagesReady);
             });
@@ -364,3 +366,4 @@ pub(crate) fn strip_data(
     crate::adjusted::patch_small(project, i, images, &mut data);
     data
 }
+
