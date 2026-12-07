@@ -109,4 +109,3 @@ fn failed(app: &mut App, problem: &lamina_editor::HumanMessage) {
     app.loading = None;
     show_error(app, problem);
 }
-

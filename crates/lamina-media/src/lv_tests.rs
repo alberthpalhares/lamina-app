@@ -148,4 +148,3 @@ fn recorte_fechado_usa_a_imagem_de_tela_antes_do_original() {
     assert_eq!(image.dimensions(), (800, 600));
     assert!(!source(photo, (3000, 2000)).unwrap_err().is_empty());
 }
-

@@ -366,4 +366,3 @@ pub(crate) fn strip_data(
     crate::adjusted::patch_small(project, i, images, &mut data);
     data
 }
-
