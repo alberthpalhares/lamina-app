@@ -53,7 +53,7 @@ jobs:
       matrix:
         os: ${{ (github.event_name == 'workflow_dispatch' && inputs.todos) && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # O rustup lê o rust-toolchain.toml e instala a versão fixada.
