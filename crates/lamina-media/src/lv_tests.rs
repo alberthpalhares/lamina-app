@@ -32,6 +32,17 @@ fn lv_b13_jpeg_grande_sai_reduzido_da_leitura() {
 }
 
 #[test]
+fn tr_b13_orcamento_usa_medidas_reais_do_jpeg_reduzido() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write_jpeg(dir.path(), "g.jpg", 6000, 4000, None);
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(
+        crate::derive::jpeg_reduced_shape(&bytes, SCREEN_SIZE),
+        Some((3000, 2000, 3))
+    );
+}
+
+#[test]
 fn lv_b13_a_reducao_mantem_as_cores() {
     let dir = tempfile::tempdir().unwrap();
     let file = write_jpeg(dir.path(), "g.jpg", 4000, 3000, None);

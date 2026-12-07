@@ -199,9 +199,9 @@ pub fn load_thumb_sized(photo: &Photo, cache: &Cache, side: u32) -> Option<image
     Some(image::imageops::thumbnail(&img, nw, nh))
 }
 
-/// Gera, em paralelo, a miniatura e a imagem de tela das fotos que ainda não têm, começando
-/// pelas da lâmina `first`, com no máximo 4 fotos ao mesmo tempo (spec TR, regra 1). Devolve
-/// quantas falharam (foto ausente ou ilegível). Roda fora da linha da janela.
+/// Gera, em paralelo e dentro do orçamento de memória, as cópias que faltam, começando pelas da
+/// lâmina `first`. Devolve quantas falharam (foto ausente, ilegível ou acima do orçamento). Roda
+/// fora da linha da janela.
 pub fn prepare_images(project: &Project, first: usize, cache: &Cache) -> usize {
     let mut order = photos_around(project, first);
     let rest = project.photos.iter().map(|p| p.id);
@@ -212,10 +212,27 @@ pub fn prepare_images(project: &Project, first: usize, cache: &Cache) -> usize {
         .filter_map(|id| project.photo(*id).ok())
         .filter(|p| cache.screen(p).is_none() || cache.thumbnail(p).is_none())
         .collect();
-    lamina_media::map_photos(missing, |p| cache.ensure_images(p).is_err())
-        .into_iter()
-        .filter(|failed| *failed)
-        .count()
+    lamina_media::map_photos_bounded(
+        missing,
+        |photo| {
+            let file_bytes = std::fs::metadata(&photo.path).map_or(0, |metadata| metadata.len());
+            let bytes_per_pixel = match lamina_media::ImageFormat::from_path(&photo.path) {
+                Some(lamina_media::ImageFormat::Jpeg) => 4,
+                _ => 8,
+            };
+            lamina_media::estimate_photo_memory(
+                file_bytes,
+                photo.width_px,
+                photo.height_px,
+                bytes_per_pixel,
+            )
+        },
+        |photo| cache.ensure_images(photo).is_err(),
+        |_| true,
+    )
+    .into_iter()
+    .filter(|failed| *failed)
+    .count()
 }
 
 /// A foto original, na orientação certa, para o quadro em modo recorte (spec RC, regra 9).

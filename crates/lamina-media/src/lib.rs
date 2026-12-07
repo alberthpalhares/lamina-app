@@ -8,7 +8,7 @@
 //! - [`fingerprint`]: impressão digital rápida do conteúdo, para reencontrar fotos movidas.
 //! - [`thumbnail`]: miniaturas e imagens de tela com a rotação EXIF aplicada.
 //! - [`derive`]: as cópias reduzidas a partir de uma leitura só do arquivo (spec TR).
-//! - [`pool`]: no máximo 4 fotos lidas ao mesmo tempo (spec TR).
+//! - [`pool`]: linhas de CPU compartilhadas e adaptadas à memória disponível (spec TR).
 //! - [`catalog`]: catálogo SQLite, que evita reprocessar fotos que não mudaram.
 //! - [`import`]: tudo junto, em paralelo.
 
@@ -39,6 +39,7 @@ mod tr;
 
 #[cfg(test)]
 mod lv_tests;
+mod resources;
 
 pub use camera::{CameraDetails, camera_details};
 pub use catalog::{Catalog, CatalogEntry};
@@ -54,7 +55,8 @@ pub use photo_source::{
     Loaded, approval_source, cached_source, one_at_a_time, original_source, original_source_in,
     thumbnail_source,
 };
-pub use pool::{PHOTOS_AT_ONCE, map_photos, photos_at_once};
+pub use pool::{map_photos, map_photos_bounded, photos_at_once};
+pub use resources::estimate_photo_memory;
 pub use thumbnail::{
     DerivedDirs, SCREEN_SIZE, THUMB_SIZE, derived_path, ensure_derived, ensure_derived_for,
     ensure_thumbnail,

@@ -58,12 +58,14 @@ pub fn start_import(app: &mut crate::state::App, folder: PathBuf) -> Result<(), 
 
 /// A importação do teste de fumaça terminou: o resumo vai para a saída de erro e a janela fecha
 /// depois de mostrar as fotos.
-pub fn import_done(app: &crate::state::App, summary: &str) {
+pub fn import_done(app: &crate::state::App, summary: &str, peak_in_flight: usize) {
     let seconds = app
         .verify_import
         .map_or(0.0, |start| start.elapsed().as_secs_f64());
     let photos = app.session().map_or(0, |s| s.project().photos.len());
-    eprintln!("--verificar-importacao: {photos} fotos no álbum em {seconds:.1} s ({summary})");
+    eprintln!(
+        "--verificar-importacao: {photos} fotos no álbum em {seconds:.1} s, até {peak_in_flight} em paralelo ({summary})"
+    );
     crate::mailbox::until(WAIT_STEP, thumbs_shown);
 }
 

@@ -6,13 +6,14 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder, RgbImage, RgbaImage};
 use lamina_core::ColorSpace;
+use lamina_core::testing::{TRIES, budget};
 use moxcms::ColorProfile;
 
 use crate::fingerprint::fingerprint;
 use crate::import::process_bytes;
 use crate::testutil::{Exif, write_jpeg};
 use crate::thumbnail::{DerivedDirs, SCREEN_SIZE, THUMB_SIZE, derived_path};
-use crate::{decode_with_orientation, read_metadata};
+use crate::{Catalog, decode_with_orientation, import_folder_with, read_metadata};
 
 /// Degradê suave em sRGB, `w × h`.
 fn gradient(w: u32, h: u32) -> RgbImage {
@@ -57,6 +58,47 @@ fn jpeg_with(dir: &Path, name: &str, image: &RgbImage, icc: Vec<u8>, orientation
 
 fn dirs(root: &Path) -> (PathBuf, PathBuf) {
     (root.join("miniaturas"), root.join("telas"))
+}
+
+#[test]
+fn tr_b6_rapido_importar_mil_fotos_pequenas() {
+    const PHOTOS: usize = 1_000;
+    const IMPORT_MS: u64 = 2_500;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let source = write_jpeg(fixture.path(), "source.jpg", 48, 32, None);
+    let source_bytes = std::fs::read(source).unwrap();
+    let photos = fixture.path().join("fotos");
+    std::fs::create_dir_all(&photos).unwrap();
+    for number in 0..PHOTOS {
+        let comment = format!("Lamina {number:04}");
+        let mut bytes = source_bytes[..2].to_vec();
+        bytes.extend([0xFF, 0xFE]);
+        bytes.extend(u16::try_from(comment.len() + 2).unwrap().to_be_bytes());
+        bytes.extend(comment.as_bytes());
+        bytes.extend(&source_bytes[2..]);
+        std::fs::write(photos.join(format!("{number:04}.jpg")), bytes).unwrap();
+    }
+
+    let goal = budget(IMPORT_MS);
+    let mut best = std::time::Duration::MAX;
+    for _ in 0..TRIES {
+        let output = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open_in_memory().unwrap();
+        let (thumbs, screens) = dirs(output.path());
+        let derived = DerivedDirs {
+            thumbs: &thumbs,
+            screens: Some(&screens),
+        };
+        let start = std::time::Instant::now();
+        let report = import_folder_with(&photos, &catalog, derived, &|_, _| {}).unwrap();
+        best = best.min(start.elapsed());
+        assert_eq!((report.processed, report.failures.len()), (PHOTOS, 0));
+        if best < goal {
+            break;
+        }
+    }
+    assert!(best < goal, "importar 1.000 fotos levou {best:?}");
 }
 
 #[test]

@@ -75,22 +75,10 @@ pub(crate) fn jpeg_reduced(bytes: &[u8], max_side: u32) -> Option<DynamicImage> 
         return None;
     }
     let mut decoder = jpeg_decoder::Decoder::new(bytes);
-    decoder.read_info().ok()?;
-    let info = decoder.info()?;
-    let (w, h) = (u32::from(info.width), u32::from(info.height));
-    // Abaixo de 2 vezes o lado pedido, nenhuma redução cabe: lê inteira como sempre.
-    if w.max(h) < max_side.saturating_mul(2) {
-        return None;
-    }
-    let (want_w, want_h) = fit(w, h, max_side);
-    let wanted = (u16::try_from(want_w).ok()?, u16::try_from(want_h).ok()?);
-    let (out_w, out_h) = decoder.scale(wanted.0, wanted.1).ok()?;
-    if u32::from(out_w.max(out_h)) < max_side {
-        return None;
-    }
+    let (out_w, out_h, pixel_format) = jpeg_reduced_plan(&mut decoder, max_side)?;
     let pixels = decoder.decode().ok()?;
     let (out_w, out_h) = (u32::from(out_w), u32::from(out_h));
-    match decoder.info()?.pixel_format {
+    match pixel_format {
         jpeg_decoder::PixelFormat::RGB24 => {
             image::RgbImage::from_raw(out_w, out_h, pixels).map(DynamicImage::ImageRgb8)
         }
@@ -99,6 +87,49 @@ pub(crate) fn jpeg_reduced(bytes: &[u8], max_side: u32) -> Option<DynamicImage> 
         }
         jpeg_decoder::PixelFormat::L16 | jpeg_decoder::PixelFormat::CMYK32 => None,
     }
+}
+
+/// Medidas exatas da saída reduzida do JPEG, sem decodificar os pixels. A importação usa essas
+/// medidas para reservar RAM conforme o que o decoder realmente vai manter em memória.
+pub(crate) fn jpeg_reduced_shape(bytes: &[u8], max_side: u32) -> Option<(u32, u32, u64)> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    let (width, height, format) = jpeg_reduced_plan(&mut decoder, max_side)?;
+    let bytes_per_pixel = match format {
+        jpeg_decoder::PixelFormat::RGB24 => 3,
+        jpeg_decoder::PixelFormat::L8 => 1,
+        jpeg_decoder::PixelFormat::L16 | jpeg_decoder::PixelFormat::CMYK32 => return None,
+    };
+    Some((u32::from(width), u32::from(height), bytes_per_pixel))
+}
+
+fn jpeg_reduced_plan<R: std::io::Read>(
+    decoder: &mut jpeg_decoder::Decoder<R>,
+    max_side: u32,
+) -> Option<(u16, u16, jpeg_decoder::PixelFormat)> {
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    let pixel_format = info.pixel_format;
+    if !matches!(
+        pixel_format,
+        jpeg_decoder::PixelFormat::RGB24 | jpeg_decoder::PixelFormat::L8
+    ) {
+        return None;
+    }
+    let (width, height) = (u32::from(info.width), u32::from(info.height));
+    // Abaixo de 2 vezes o lado pedido, nenhuma redução cabe: lê inteira como sempre.
+    if width.max(height) < max_side.saturating_mul(2) {
+        return None;
+    }
+    let (want_w, want_h) = fit(width, height, max_side);
+    let wanted = (u16::try_from(want_w).ok()?, u16::try_from(want_h).ok()?);
+    let (out_w, out_h) = decoder.scale(wanted.0, wanted.1).ok()?;
+    if u32::from(out_w.max(out_h)) < max_side {
+        return None;
+    }
+    Some((out_w, out_h, pixel_format))
 }
 
 /// Grava o que faltar entre a miniatura e a imagem de tela; só decodifica se faltar alguma.

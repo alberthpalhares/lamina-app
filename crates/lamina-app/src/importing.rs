@@ -97,14 +97,18 @@ pub fn message(app: &mut App, msg: Msg) {
                     Some(at) => app.editor.add_photos_as_spread(report, at),
                     None => app.editor.add_photos(report),
                 };
-            match result.map(|report| add(app, &report)) {
+            let mut peak_in_flight = 0;
+            match result.map(|report| {
+                peak_in_flight = report.peak_in_flight;
+                add(app, &report)
+            }) {
                 Ok(Ok(summary)) => {
                     // Só as fotos novas: as imagens que a janela tem ficam (spec TR, regra 8).
                     app.photos_added();
                     app.notice = summary.text();
                     app.refresh_current();
                     if app.verify_import.is_some() {
-                        crate::verify::import_done(app, &app.notice);
+                        crate::verify::import_done(app, &app.notice, peak_in_flight);
                     }
                 }
                 Ok(Err(e)) => failed(app, &e.human()),

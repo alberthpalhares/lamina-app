@@ -1,16 +1,17 @@
 //! Importação de uma pasta: metadados, impressão digital e miniatura de cada foto, em paralelo,
-//! reaproveitando o que o catálogo já conhece. No máximo 4 fotos ao mesmo tempo, e cada arquivo
-//! lido uma vez só (spec TR, regras 1 e 2).
+//! reaproveitando o que o catálogo já conhece. Lotes respeitam o orçamento de CPU e RAM, e cada
+//! arquivo é lido uma vez só (spec TR, regras 1 e 2).
+
+mod batch;
+#[cfg(test)]
+pub(crate) use batch::process_bytes;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use crate::derive::{Opened, open, write_derived};
 use crate::thumbnail::{DerivedDirs, derived_path};
-use crate::{
-    Catalog, CatalogEntry, ImageFormat, MediaError, gather_photos, list_photos, map_photos,
-};
+use crate::{Catalog, CatalogEntry, ImageFormat, MediaError, gather_photos, list_photos};
 
 /// O tamanho máximo de arquivo que a importação lê: 1,5 GB. acima disso, a foto não entra. As
 /// câmeras reais param na casa das centenas de MB; o teto afasta TIFF gigante e arquivo que não
@@ -26,6 +27,8 @@ pub struct ImportReport {
     pub reused: usize,
     /// Quantas foram lidas agora.
     pub processed: usize,
+    /// Maior número de fotos que a importação processou ao mesmo tempo.
+    pub peak_in_flight: usize,
     /// Arquivos que não puderam ser importados, com o motivo.
     pub failures: Vec<(PathBuf, String)>,
     /// Avisos das fotos lidas agora (perfil de cor ilegível: spec CT, seção 6), em ordem de
@@ -84,6 +87,18 @@ fn import_list(
     dirs: DerivedDirs<'_>,
     progress: Progress<'_>,
 ) -> Result<ImportReport, MediaError> {
+    import_list_with_budget(photos, catalog, dirs, progress, None)
+}
+
+fn import_list_with_budget(
+    photos: Vec<PathBuf>,
+    catalog: &Catalog,
+    dirs: DerivedDirs<'_>,
+    progress: Progress<'_>,
+    budget: Option<crate::resources::ResourceBudget>,
+) -> Result<ImportReport, MediaError> {
+    // Duas importações não reservam o mesmo orçamento em paralelo.
+    let _import = import_gate().lock().unwrap_or_else(PoisonError::into_inner);
     let mut report = ImportReport::default();
     let mut pending = Vec::new();
     let total = photos.len();
@@ -130,22 +145,8 @@ fn import_list(
         }
     };
     progress(total - pending.len(), total);
-    // No máximo 4 fotos ao mesmo tempo (spec TR, regra 1), e os resultados na ordem da lista.
-    let results = map_photos(pending, |(path, size, modified)| {
-        let result = process(&path, (size, modified), dirs).map_err(|e| (path, e.to_string()));
-        step();
-        result
-    });
-    let mut fresh = Vec::new();
-    for result in results {
-        match result {
-            Ok((entry, warning)) => {
-                report.warnings.extend(warning);
-                fresh.push(entry);
-            }
-            Err(failure) => report.failures.push(failure),
-        }
-    }
+    let budget = budget.unwrap_or_else(crate::resources::current);
+    let fresh = batch::process_pending(pending, dirs, budget, &step, &mut report);
     catalog.upsert_all(&fresh)?;
     report.processed = fresh.len();
     report.entries.extend(fresh);
@@ -159,6 +160,12 @@ fn import_list(
     Ok(report)
 }
 
+fn import_gate() -> &'static Mutex<()> {
+    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(()))
+}
+
+/// Conta a reserva conservadora de um lote. JPEGs saem em RGB8; PNG/TIFF podem ser de 16 bits.
 /// A entrada do catálogo vale se o arquivo não mudou e as cópias reduzidas pedidas existem.
 fn is_current(e: &CatalogEntry, size: i64, modified: i64, dirs: DerivedDirs<'_>) -> bool {
     let screen_ok = dirs
@@ -193,47 +200,6 @@ fn too_large(size: i64, max: i64) -> String {
 /// Se o carimbo do tamanho passa do teto de importação.
 fn size_over_limit(size: i64) -> bool {
     size > FILE_MAX
-}
-
-/// Uma foto: o arquivo é lido do disco uma vez só (spec TR, regra 2).
-fn process(
-    path: &Path,
-    stamp: (i64, i64),
-    dirs: DerivedDirs<'_>,
-) -> Result<(CatalogEntry, Option<String>), MediaError> {
-    let bytes = std::fs::read(path).map_err(MediaError::io(path))?;
-    process_bytes(path, bytes, stamp, dirs)
-}
-
-/// O trabalho de uma foto a partir do arquivo já lido: a entrada do catálogo, as cópias
-/// reduzidas e o aviso do perfil. Nada mais é lido do disco (TR-B3).
-pub(crate) fn process_bytes(
-    path: &Path,
-    bytes: Vec<u8>,
-    (file_size, modified): (i64, i64),
-    dirs: DerivedDirs<'_>,
-) -> Result<(CatalogEntry, Option<String>), MediaError> {
-    let opened = open(path, &bytes)?;
-    let thumbnail = write_derived(path, bytes, &opened, dirs)?;
-    let Opened {
-        fingerprint,
-        metadata: meta,
-        warning,
-        ..
-    } = opened;
-    let entry = CatalogEntry {
-        path: path.to_path_buf(),
-        fingerprint,
-        file_size,
-        modified,
-        width: meta.width,
-        height: meta.height,
-        exif_orientation: meta.exif_orientation,
-        taken_at: meta.taken_at,
-        camera: meta.camera,
-        thumbnail,
-    };
-    Ok((entry, warning))
 }
 
 /// Pasta de cache padrão do sistema para o Lamina (catálogo e miniaturas).
@@ -352,5 +318,48 @@ mod tests {
         assert_eq!(seen.last(), Some(&(6, 6)));
         let fp = &report.entries[0].fingerprint;
         assert!(derived_path(&screens, fp).exists());
+    }
+
+    #[test]
+    fn tr_b15_foto_acima_do_orcamento_nao_gera_miniatura() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = write_jpeg(dir.path(), "grande.jpg", 60, 40, None);
+        let catalog = Catalog::open_in_memory().unwrap();
+        let thumbs = dir.path().join("t");
+        let dirs = DerivedDirs {
+            thumbs: &thumbs,
+            screens: None,
+        };
+        let limit = crate::resources::ResourceBudget::with_limits(8, 1024 * 1024);
+        let report =
+            import_list_with_budget(vec![photo], &catalog, dirs, &|_, _| {}, Some(limit)).unwrap();
+
+        assert_eq!(report.processed, 0);
+        assert_eq!(report.failures.len(), 1);
+        assert!(report.failures[0].1.contains("limite atual"));
+        assert!(
+            !thumbs.exists(),
+            "a decodificação não chegou a criar miniatura"
+        );
+    }
+
+    #[test]
+    fn tr_b14_importacao_mede_o_pico_de_fotos_em_voo() {
+        let dir = tempfile::tempdir().unwrap();
+        let photos = (0..4)
+            .map(|i| write_jpeg(dir.path(), &format!("{i}.jpg"), 60, 40, None))
+            .collect();
+        let catalog = Catalog::open_in_memory().unwrap();
+        let thumbs = dir.path().join("t");
+        let dirs = DerivedDirs {
+            thumbs: &thumbs,
+            screens: None,
+        };
+        let budget = crate::resources::ResourceBudget::with_limits(8, 2_200_000);
+        let report =
+            import_list_with_budget(photos, &catalog, dirs, &|_, _| {}, Some(budget)).unwrap();
+
+        assert_eq!(report.processed, 4);
+        assert!((1..=2).contains(&report.peak_in_flight));
     }
 }

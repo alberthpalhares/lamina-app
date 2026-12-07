@@ -37,6 +37,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 rusqlite = { version = "0.41", features = ["bundled"] }
 blake3 = "1"
 rayon = "1"
+# Memória física disponível para ajustar o lote de importação (spec TR).
+sysinfo = { version = "=0.40.5", default-features = false, features = ["system"] }
 # Renderização (ADR 0006): tela de desenho e redução das fotos com Lanczos3.
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 fast_image_resize = "6"

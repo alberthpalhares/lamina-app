@@ -20,6 +20,8 @@ todo item com `video` ou `fixada` precisa dela.
 
 Esta versão conclui melhorias de desempenho e corrige a retomada das miniaturas depois da abertura de um álbum.
 
+- **Importação ajustada ao computador.** O Lamina aumenta o trabalho simultâneo quando há mais núcleos e memória disponível, com um teto de 1,1 GB de Working Set; em computadores mais modestos, reduz o lote para preservar a memória. Experimente: importe uma pasta grande e continue usando o computador durante o preparo.
+  <!-- tipo: melhoria -->
 - **Miniaturas que terminam de carregar.** Se uma miniatura falha enquanto o Lamina ainda prepara o álbum, ele espera essa primeira leva acabar e tenta de novo uma vez. Uma foto ilegível não deixa as tentativas se repetirem sem parar. Experimente: abra um álbum com muitas fotos e veja as miniaturas aparecerem conforme ficam prontas.
   <!-- tipo: correção -->
 - **Pacotes menores no Mac.** Os downloads Apple Silicon e Intel ficam abaixo do limite de 60 MB e mantêm o pacote universal como alternativa para instalações existentes. Experimente: baixe a versão para a arquitetura do seu Mac na página de versões.
@@ -479,4 +481,3 @@ Primeira versão de teste do Lamina, para os testadores.
 - Instalador para Windows, Mac e Linux, e instalação pelo terminal sem o aviso de segurança.
 - Atualização automática: o Lamina avisa quando há versão nova e se atualiza sozinho.
 - Duplo clique num álbum `.lamina` abre o Lamina (Windows e Linux).
-
