@@ -1,0 +1,72 @@
+// A escolha antes de reduzir fotos numa página diagramada à mão (spec ML, FQ e EG).
+
+import { Theme } from "theme.slint";
+import { Dialog, DialogSize, DialogFooter, DialogButton, FirstComboBox } from "widgets.slint";
+
+export global ManualChangeUi {
+    in-out property <bool> show;
+    in property <string> title;
+    in property <string> message;
+    in property <string> keep-label;
+    in property <string> replacement-question;
+    in property <[string]> photos;
+    in property <bool> choosing;
+    in property <bool> can-replace;
+    in-out property <int> selected: -1;
+    callback update-layout();
+    callback keep-layout();
+    callback choose-photo();
+    callback cancel();
+}
+
+export component ManualChangeDialog inherits Dialog {
+    title: ManualChangeUi.title;
+    size: DialogSize.form;
+    // Esta tela não tem um campo inicial no modo de decisão; a moldura recebe foco para Esc funcionar
+    // mesmo quando os botões do rodapé mudam conforme a operação.
+    child-focus: false;
+    // Fecha o popup já na camada visual; o callback também descarta a operação pendente.
+    dismissed => {
+        ManualChangeUi.show = false;
+        ManualChangeUi.cancel();
+    }
+    confirmed => {
+        if (ManualChangeUi.choosing) {
+            ManualChangeUi.choose-photo();
+        } else {
+            ManualChangeUi.update-layout();
+        }
+    }
+    if ManualChangeUi.choosing: VerticalLayout {
+        spacing: 8px;
+        Text { text: ManualChangeUi.replacement-question; color: Theme.text; wrap: word-wrap; }
+        FirstComboBox {
+            model: ManualChangeUi.photos;
+            current-index <=> ManualChangeUi.selected;
+            enabled: ManualChangeUi.can-replace;
+        }
+    }
+    if !ManualChangeUi.choosing: Text { text: ManualChangeUi.message; color: Theme.text; wrap: word-wrap; }
+    DialogFooter {
+        DialogButton {
+            text: "Cancelar";
+            clicked => {
+                ManualChangeUi.show = false;
+                ManualChangeUi.cancel();
+            }
+        }
+        if ManualChangeUi.choosing: DialogButton {
+            text: "Escolher foto";
+            primary: true;
+            takes-focus: true;
+            enabled: ManualChangeUi.can-replace && ManualChangeUi.selected >= 0;
+            clicked => { ManualChangeUi.choose-photo(); }
+        }
+        if !ManualChangeUi.choosing: DialogButton {
+            text: ManualChangeUi.keep-label;
+            enabled: ManualChangeUi.can-replace;
+            clicked => { ManualChangeUi.keep-layout(); }
+        }
+        if !ManualChangeUi.choosing: DialogButton { text: "Atualizar layout"; primary: true; takes-focus: true; clicked => { ManualChangeUi.update-layout(); } }
+    }
+}

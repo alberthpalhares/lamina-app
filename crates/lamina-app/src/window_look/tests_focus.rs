@@ -6,7 +6,26 @@ use slint::ComponentHandle;
 use slint::platform::Key;
 
 use super::tests::{NOTEBOOK, SCREENS, example, press, remove_one_photo, session, settle};
-use crate::NewProjectUi;
+use crate::{ManualChangeUi, NewProjectUi};
+
+/// A tela que oferece a decisão do usuário também fecha com Esc antes de interação.
+#[test]
+fn manual_change_esc_fecha_ao_abrir() {
+    let dir = tempfile::tempdir().unwrap();
+    let album = example(dir.path());
+    let (screen, _) = session(NOTEBOOK, dir.path(), Some(&album));
+    settle(&screen);
+    let ui = screen.app.global::<ManualChangeUi>();
+    ui.set_title("Atualizar diagramação manual?".into());
+    ui.set_message("A página ficará com 2 fotos.".into());
+    ui.set_keep_label("Manter layout e substituir foto".into());
+    ui.set_can_replace(true);
+    ui.set_show(true);
+    settle(&screen);
+    press(&screen, Key::Escape);
+    settle(&screen);
+    assert!(!ui.get_show(), "Esc não fechou a decisão");
+}
 
 /// Esc logo depois de abrir, sem Tab nem clique, muda a janela.
 #[test]

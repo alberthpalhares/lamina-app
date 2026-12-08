@@ -1,6 +1,7 @@
 name: Release
 
-# Distribuição (spec DS, regras 11 a 14; ADR 0009). Roda na tag `v*` do repositório público:
+# Distribuição (spec DS, regras 11 a 14; ADR 0009). Roda na tag `v*` do repositório público.
+# O `workflow_dispatch` recompõe uma release existente, sem mover sua tag, e substitui os assets:
 # `vX.Y.Z` é estável; `vX.Y.Z-beta.N` é versão de teste (pre-release, canal `<sistema>-beta`).
 #
 # 1. confere: a tag bate com o Cargo.toml e as novidades (`cargo xtask versao`) e abre a release
@@ -14,6 +15,17 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag da release existente a atualizar
+        required: true
+        type: string
+      confirm_replace:
+        description: Confirmo substituir os arquivos publicados dessa release
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +36,7 @@ env:
   # CLI oficial dos pacotes do Claude Desktop (ADR 0010, adendo), com a versão presa.
   MCPB: "2.1.2"
   REPO_URL: https://github.com/${{ github.repository }}
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
 jobs:
   confere:
@@ -31,27 +44,46 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       beta: ${{ steps.v.outputs.beta }}
+      tag: ${{ steps.v.outputs.tag }}
+      refresh: ${{ steps.v.outputs.refresh }}
     steps:
       - uses: actions/checkout@v4
       - name: Versão, CHANGELOG e notas
         id: v
+        env:
+          CONFIRM_REPLACE: ${{ inputs.confirm_replace }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cargo xtask versao "$GITHUB_REF_NAME" --notas notas.md
+          cargo xtask versao "$RELEASE_TAG" --notas notas.md
+          refresh=false
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "$CONFIRM_REPLACE" = "true" ] || { echo "Confirme a substituição dos assets"; exit 1; }
+            draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')
+            [ "$draft" = "false" ] || { echo "A release precisa estar publicada"; exit 1; }
+            refresh=true
+            printf '\n\nArquivos refeitos em %s a partir do commit `%s`.\n' "$(date -u +%Y-%m-%d)" "$(git rev-parse --short HEAD)" >> notas.md
+          fi
           # A atribuição do Slint na página de download (licença royalty-free, opção 2b; ADR 0002).
           printf '\n\n[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)\n' >> notas.md
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) echo "beta=true" >> "$GITHUB_OUTPUT" ;; *) echo "beta=false" >> "$GITHUB_OUTPUT" ;; esac
       - name: Release em rascunho
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pre=""
-          if [ "${{ steps.v.outputs.beta }}" = true ]; then pre="--prerelease"; fi
-          # Uma tag refeita depois de uma falha reaproveita o rascunho que ficou.
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --draft $pre \
-              --title "Lamina ${{ steps.v.outputs.version }}" --notes-file notas.md
+          if [ "${{ steps.v.outputs.refresh }}" = true ]; then
+            gh release view "$RELEASE_TAG" >/dev/null
+          else
+            pre=""
+            if [ "${{ steps.v.outputs.beta }}" = true ]; then pre="--prerelease"; fi
+            # Uma tag refeita depois de uma falha reaproveita o rascunho que ficou.
+            gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+              gh release create "$RELEASE_TAG" --draft $pre \
+                --title "Lamina ${{ steps.v.outputs.version }}" --notes-file notas.md
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: notas
@@ -74,6 +106,8 @@ jobs:
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.confere.outputs.version }}
+      RELEASE_TAG: ${{ needs.confere.outputs.tag }}
+      REFRESH: ${{ needs.confere.outputs.refresh }}
       CHANNEL: ${{ needs.confere.outputs.beta == 'true' && format('{0}-beta', matrix.sistema) || matrix.sistema }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -142,7 +176,9 @@ jobs:
           # A versão anterior do mesmo canal, para o pacote de diferença (na primeira, não há).
           # Nas betas, a anterior é uma pre-release: sem o --pre, o vpk não a vê e não há diferença.
           pre=""
+          refresh=()
           if [ "${{ needs.confere.outputs.beta }}" = true ]; then pre="--pre"; fi
+          if [ "$REFRESH" = true ]; then refresh=(-xy); fi
           vpk download github --repoUrl "$REPO_URL" --channel "$CHANNEL" --token "$GH_TOKEN" $pre -o releases || true
           ls releases > anteriores.txt
           # No Mac, o Info.plist nosso, com o tipo de documento .lamina e o identificador do app
@@ -155,7 +191,7 @@ jobs:
             linux) extra=(--runtime linux-x64 --icon crates/lamina-app/icons/lamina-512.png -e lamina-app) ;;
           esac
           vpk pack -u Lamina -v "$VERSION" -p publish --packTitle Lamina --packAuthors "Equipe Lamina" \
-            --channel "$CHANNEL" --releaseNotes notas.md -o releases "${extra[@]}"
+            --channel "$CHANNEL" --releaseNotes notas.md -o releases "${extra[@]}" "${refresh[@]}"
           # O .pkg só para todos os usuários (/Applications), com o app em nome de quem instala.
           if [ "${{ matrix.sistema }}" = osx ]; then
             for f in releases/*Setup.pkg; do sh crates/lamina-app/dist/ajustar-pkg.sh "$f"; done
@@ -199,7 +235,9 @@ jobs:
         run: |
           suffix=""
           pre=""
+          refresh=()
           if [ "${{ needs.confere.outputs.beta }}" = true ]; then suffix="-beta"; pre="--pre"; fi
+          if [ "$REFRESH" = true ]; then refresh=(-xy); fi
           for arch in arm64 x64; do
             channel="osx-$arch$suffix"
             work="work-$channel"
@@ -210,7 +248,7 @@ jobs:
             ls -1 "$work" > "$antes"
             vpk pack -u Lamina -v "$VERSION" -p "$publish" --packTitle Lamina --packAuthors "Equipe Lamina" \
               --channel "$channel" --releaseNotes notas.md -o "$work" \
-              --icon crates/lamina-app/icons/lamina.icns -e lamina-app --plist Info.plist
+              --icon crates/lamina-app/icons/lamina.icns -e lamina-app --plist Info.plist "${refresh[@]}"
             for f in "$work"/*Setup.pkg; do
               [ -f "$f" ] && sh crates/lamina-app/dist/ajustar-pkg.sh "$f"
             done
@@ -309,32 +347,41 @@ jobs:
           xvfb-run -a "$HOME/.local/bin/Lamina.AppImage" --verificar "$PWD/fumaca/album/fotos.lamina"
           xvfb-run -a "$HOME/.local/bin/Lamina.AppImage" --verificar exemplo
 
+      - name: Todos os assets da release existente
+        if: needs.confere.outputs.refresh == 'true'
+        shell: bash
+        run: ls -1 releases > novos.txt
+
       - name: Enviar ao rascunho
         shell: bash
         run: |
           cd releases
-          gh release upload "$GITHUB_REF_NAME" $(cat ../novos.txt) --clobber
+          gh release upload "$RELEASE_TAG" $(cat ../novos.txt) --clobber
 
   publica:
     needs: [confere, pacote]
     runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.confere.outputs.tag }}
       # Token de um robô do dono para abrir o pedido no microsoft/winget-pkgs (spec DS, seção 8).
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notas
       - name: SHA256SUMS e os scripts de instalação
         run: |
           mkdir pacotes && cd pacotes
-          gh release download "$GITHUB_REF_NAME" -p '*Setup.exe' -p '*Portable.zip' -p '*.AppImage' -p '*Setup.pkg' -p '*.mcpb'
+          gh release download "$RELEASE_TAG" -p '*Setup.exe' -p '*Portable.zip' -p '*.AppImage' -p '*Setup.pkg' -p '*.mcpb'
           sha256sum * > ../SHA256SUMS
           cd ..
           cat SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS \
+          gh release upload "$RELEASE_TAG" SHA256SUMS \
             crates/lamina-app/dist/instalar.sh crates/lamina-app/dist/instalar.ps1 --clobber
-      - name: Publicar
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: Publicar ou atualizar as notas
+        run: gh release edit "$RELEASE_TAG" --notes-file notas.md --draft=false
       - name: winget (só nas estáveis, com o token do dono)
         if: needs.confere.outputs.beta == 'false' && env.WINGET_TOKEN != ''
         uses: vedantmgoyal9/winget-releaser@v2

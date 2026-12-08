@@ -15,7 +15,7 @@ fn no_empty(project: &Project, index: usize) -> bool {
 }
 
 /// A lâmina 1 com duas fotos em cada página, sem nada sobre a lombada.
-fn two_pages() -> (Project, Vec<PhotoId>) {
+pub(super) fn two_pages() -> (Project, Vec<PhotoId>) {
     let mut project = three_spreads();
     let photos = spread_photos(&project, 1);
     let id = project.spreads[1].id;
@@ -114,7 +114,13 @@ fn fq_b15_lamina_feita_a_mao_tambem_ganha_layout_novo() {
     project.spreads[1].manual = true;
     let n = spread_photos(&project, 1).len();
     let mut editor = editor_at(project, 1);
-    delete_frame(&mut editor, 1);
+    editor.select_frame(Some(1));
+    assert!(
+        !editor.run(Command::ClearFrame),
+        "uma lâmina manual pergunta antes"
+    );
+    assert!(editor.manual_change_prompt().is_some());
+    assert!(editor.update_manual_layout());
     let s = editor.session().unwrap();
     assert!(!s.project().spreads[1].manual, "a lâmina volta ao motor");
     assert_eq!(spread_photos(s.project(), 1).len(), n - 1);
@@ -145,4 +151,109 @@ fn fq_b16_apagar_foto_de_quadro_que_nao_existe_e_recusado() {
     let r = remove_photos(&mut project, 1, &[9]);
     assert!(matches!(r, Err(crate::EditorError::NoFrame)));
     assert_eq!(project, before);
+}
+
+#[test]
+fn fq_b17_apagar_quadro_vazio_refaz_so_a_pagina() {
+    let (mut project, _) = two_pages();
+    let right_before = project.spreads[1].frames[2..].to_vec();
+    let empty_rect = RelRect::new(0.05, 0.1, 0.4, 0.35).unwrap();
+    project.spreads[1].frames[0].content = FrameContent::Empty;
+    project.spreads[1].frames[1].rect = RelRect::new(0.1, 0.2, 0.25, 0.25).unwrap();
+    project.spreads[1].frames[0].rect = empty_rect;
+    let mut editor = editor_at(project, 1);
+    editor.select_frame(Some(0));
+    assert!(editor.run(Command::ClearFrame));
+
+    let spread = &editor.session().unwrap().project().spreads[1];
+    assert!(
+        spread
+            .frames
+            .iter()
+            .all(|f| f.content != FrameContent::Empty)
+    );
+    assert_eq!(spread.frames.iter().filter(|f| f.rect.x() < 0.5).count(), 1);
+    assert!(
+        spread
+            .frames
+            .iter()
+            .any(|f| f.rect == right_before[0].rect && f.content == right_before[0].content)
+    );
+    assert!(
+        spread
+            .frames
+            .iter()
+            .any(|f| f.rect == right_before[1].rect && f.content == right_before[1].content)
+    );
+    assert_eq!(editor.panel(crate::Part::Left).in_use, Some(0));
+    assert!(editor.run(Command::Undo));
+    assert!(
+        editor.session().unwrap().project().spreads[1]
+            .frames
+            .iter()
+            .any(|f| f.content == FrameContent::Empty)
+    );
+}
+
+fn manual_empty_frame() -> Project {
+    let (mut project, _) = two_pages();
+    project.spreads[1].manual = true;
+    project.spreads[1].frames[0].content = FrameContent::Empty;
+    project
+}
+
+#[test]
+fn fq_b18_apagar_quadro_vazio_manual_permite_atualizar_substituir_ou_cancelar() {
+    let project = manual_empty_frame();
+    let right_before = project.spreads[1].frames[2..].to_vec();
+    let original = project.clone();
+
+    let mut cancelled = editor_at(project.clone(), 1);
+    let history = cancelled.session().unwrap().history_list().steps.len();
+    cancelled.select_frame(Some(0));
+    assert!(!cancelled.run(Command::ClearFrame));
+    assert_eq!(
+        cancelled.manual_change_prompt().unwrap().kind,
+        crate::ManualChangeKind::RemoveEmptyFrames
+    );
+    assert!(cancelled.cancel_manual_change());
+    assert_eq!(cancelled.session().unwrap().project(), &original);
+    assert_eq!(
+        cancelled.session().unwrap().history_list().steps.len(),
+        history
+    );
+
+    let mut updated = editor_at(project.clone(), 1);
+    updated.select_frame(Some(0));
+    assert!(!updated.run(Command::ClearFrame));
+    assert!(updated.update_manual_layout());
+    let spread = &updated.session().unwrap().project().spreads[1];
+    assert!(!spread.manual);
+    assert!(
+        spread
+            .frames
+            .iter()
+            .all(|f| f.content != FrameContent::Empty)
+    );
+    for frame in &right_before {
+        assert!(spread.frames.iter().any(|other| other.id == frame.id
+            && other.rect == frame.rect
+            && other.content == frame.content));
+    }
+    assert!(updated.run(Command::Undo));
+    assert_eq!(updated.session().unwrap().project(), &original);
+
+    let mut filled = editor_at(project, 1);
+    let rect = filled.session().unwrap().project().spreads[1].frames[0].rect;
+    filled.select_frame(Some(0));
+    assert!(!filled.run(Command::ClearFrame));
+    assert!(filled.begin_manual_replacement());
+    let replacement = filled.manual_change_options()[0].id;
+    assert!(filled.accept_manual_replacement(replacement));
+    let spread = &filled.session().unwrap().project().spreads[1];
+    assert!(spread.manual);
+    assert!(spread.frames.iter().any(|f| f.rect == rect
+        && matches!(f.content, FrameContent::Photo { photo, .. } if photo == replacement)));
+    assert!(filled.run(Command::Undo));
+    assert_eq!(filled.session().unwrap().project(), &original);
 }

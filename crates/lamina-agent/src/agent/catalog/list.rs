@@ -84,7 +84,7 @@ fn first_part() -> Vec<ToolInfo> {
         ),
         info::<MovePhoto>(
             "mover_foto",
-            "Leva a foto de um quadro para outra lâmina: para um quadro (enche ou troca) ou, sem              para_quadro, como uma foto a mais (o layout do destino é refeito). O quadro de origem              fica vazio.",
+            "Move a foto e ajusta a origem automática sem deixar quadro vazio. Em origem manual que perderá uma foto, informe decisao_origem_manual: atualizar_layout ou manter_layout; para manter, informe foto_substituta.",
         ),
         info::<FrameArg>(
             "tirar_foto",

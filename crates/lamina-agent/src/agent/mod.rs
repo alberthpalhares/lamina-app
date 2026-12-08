@@ -48,10 +48,10 @@ mod values;
 pub use album::SPREADS_NEED_BUILD;
 pub use calls::{
     ApplyLayout, BlankPageCall, BlankSide, BuildAlbumCall, BuildSpread, ColorArg, CoverArg,
-    CoverCall, ExportCall, FormatArg, FrameArg, LeaveAlbum, ListPhotos, MovePhoto, MoveSpread,
-    NewAlbumCall, NewSpreadCall, NoArgs, OpenAlbum, OrderArg, PartArg, PhotoFilter, PlacePhoto,
-    RenameAlbum, RunCommand, SaveAlbum, SpreadArg, Steps, SuggestLayouts, SwapPhotos, ViewPhotos,
-    ViewSpread,
+    CoverCall, ExportCall, FormatArg, FrameArg, LeaveAlbum, ListPhotos, ManualOriginChoice,
+    MovePhoto, MoveSpread, NewAlbumCall, NewSpreadCall, NoArgs, OpenAlbum, OrderArg, PartArg,
+    PhotoFilter, PlacePhoto, RenameAlbum, RunCommand, SaveAlbum, SpreadArg, Steps, SuggestLayouts,
+    SwapPhotos, ViewPhotos, ViewSpread,
 };
 pub use catalog::{ToolCall, ToolInfo, tools};
 pub use error::ToolError;

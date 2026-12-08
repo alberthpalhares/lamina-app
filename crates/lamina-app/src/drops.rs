@@ -144,11 +144,14 @@ pub fn connect(window: &AppWindow, app: &Shared) {
             return;
         };
         // Na mesma lâmina, troca como sempre (FQ); noutra, enche, troca ou acrescenta (spec ML).
-        app.timed(
+        let changed = app.timed(
             "Mover foto",
             |app| app.editor.move_photo(from, target),
             App::refresh_all,
         );
+        if !changed && app.editor.manual_change_prompt().is_some() {
+            app.refresh_current();
+        }
     });
     let a = app.clone();
     window.on_frame_selected(move |i| {

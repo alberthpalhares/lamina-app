@@ -4,7 +4,7 @@
 use lamina_core::{FrameContent, Orientation};
 use lamina_layout::{Family, LayoutOptions, layout_options};
 
-use super::tl_common::{H, V, built, editor_at, frames, page, spec, three_spreads};
+use super::tl_common::{H, V, built, editor_at, frames, page, single_start, spec, three_spreads};
 use crate::commands::{Menu, Mode};
 use crate::suggestions::{Unavailable, selection};
 use crate::{Command, Editor, Key, Part, Shortcut};
@@ -285,4 +285,46 @@ fn tl_b16_sem_troca_de_uma_pagina_so_pelo_teclado() {
         .map(Command::label)
         .collect();
     assert!(layout.iter().all(|l| !l.contains("página")), "{layout:?}");
+}
+
+#[test]
+fn tl_b17_setas_navegam_layout_depois_de_ajustar_com_selecao_no_navegador() {
+    let mut project = built(single_start(spec(30.0, 30.0)), &[H, H, H, V], 1);
+    project.spreads[0].frames[0].content = FrameContent::Empty;
+    let unused = project.photos.last().unwrap().id;
+    let mut editor = editor_at(project, 0);
+    editor.select_frame(Some(0));
+    assert!(editor.run(Command::ClearFrame));
+    assert!(editor.panel(Part::Spread).in_use.is_some());
+    let before = editor.panel(Part::Spread).in_use.unwrap();
+    let before_frames = frames(&editor);
+    let selected = vec![unused];
+    editor.set_selection(selected.clone());
+
+    assert!(editor.run(Command::NextLayout));
+    assert_eq!(
+        editor.selection(),
+        selected,
+        "a seleção continua no navegador"
+    );
+    editor.set_selection(Vec::new());
+    assert_ne!(
+        frames(&editor),
+        before_frames,
+        "↓ avançou para uma geometria diferente"
+    );
+    editor.set_selection(selected.clone());
+    assert!(editor.run(Command::PreviousLayout));
+    assert_eq!(editor.selection(), selected);
+    editor.set_selection(Vec::new());
+    assert_eq!(
+        editor.panel(Part::Spread).in_use,
+        Some(before),
+        "↑ voltou ao layout anterior"
+    );
+    assert_eq!(
+        frames(&editor),
+        before_frames,
+        "↑ restaurou a geometria anterior"
+    );
 }

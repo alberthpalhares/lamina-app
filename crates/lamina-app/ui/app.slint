@@ -10,6 +10,8 @@ import "../../lamina-render/fonts/inter/Inter.ttf";
 import { Theme, Fixed, Type } from "theme.slint";
 import { SpreadData, FrameData, BoxData } from "canvas.slint";
 import { ConfirmDialog, MessageDialog, BusyOverlay, RecoverDialog, RecoverUi } from "dialogs.slint";
+import { ManualChangeDialog, ManualChangeUi } from "manual_change.slint";
+export { ManualChangeUi }
 import { PhotoMenuUi, RemoveAskDialog } from "photo_menu.slint";
 export { PhotoMenuUi }
 import { NumberStep } from "number_field.slint";
@@ -742,6 +744,7 @@ export component AppWindow inherits Window {
         name: root.album-name;
         answer(choice) => { root.confirm(choice); }
     }
+    if ManualChangeUi.show: ManualChangeDialog { }
     if root.show-export: ExportDialog {
         folder: root.ex-folder;
         folder-short: root.ex-folder-short;

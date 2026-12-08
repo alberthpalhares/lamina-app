@@ -3,11 +3,14 @@
 //! edição só com as duas lâminas; e as fotos do navegador soltas numa vizinha. A lâmina atual
 //! continua a de origem (escolha 12 da rodada).
 
-use lamina_core::{FrameContent, PhotoId, Project};
+use lamina_core::{FrameContent, PageSide, PhotoId, Project};
 
 use super::Editor;
+use super::manual_change::ask_move;
 use crate::edits::{layout_with, place_photo, spread_photos};
 use crate::edits_cross::{check_room, move_to_frame, move_to_spread};
+use crate::removing::remove_photos;
+use crate::suggestions::crosses_spine;
 
 /// Onde a foto levada de outra lâmina cai.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,14 +48,11 @@ impl Editor {
         match target {
             // Na mesma lâmina, como hoje: sobre um quadro troca; fora dos quadros, nada (regra 6).
             CrossTarget::Frame { spread, frame } if spread == origin => {
-                self.drop_frame(from, frame)
+                self.same_spread_frame(origin, from, frame)
             }
             CrossTarget::Spread(spread) if spread == origin => false,
             CrossTarget::Frame { spread, frame } => self.cross_frame(origin, from, (spread, frame)),
-            CrossTarget::Spread(spread) => {
-                let label = move_label(origin, spread);
-                self.change_cross(&label, |p| move_to_spread(p, (origin, from), spread))
-            }
+            CrossTarget::Spread(spread) => self.move_to_spread(origin, from, spread),
         }
     }
 
@@ -73,9 +73,115 @@ impl Editor {
             Some(_) => format!("Trocar fotos · lâminas {} e {}", origin + 1, spread + 1),
             None => move_label(origin, spread),
         };
-        self.change_cross(&label, |p| {
-            move_to_frame(p, (origin, from), (spread, frame)).map(|_| ())
-        })
+        let project = self.session.as_ref().map(crate::Session::project);
+        let Some(project) = project else { return false };
+        let empty = project
+            .spreads
+            .get(spread)
+            .and_then(|s| s.frames.get(frame))
+            .is_some_and(|f| f.content == FrameContent::Empty);
+        if empty && project.spreads[origin].manual {
+            return self.ask_for_manual_move(origin, from, CrossTarget::Frame { spread, frame });
+        }
+        let done = self.change_cross(&label, |p| {
+            if empty {
+                move_to_frame(p, (origin, from), (spread, frame))?;
+                remove_photos(p, origin, &[from])
+            } else {
+                move_to_frame(p, (origin, from), (spread, frame)).map(|_| ())
+            }
+        });
+        if done {
+            self.selected_frame = None;
+        }
+        done
+    }
+
+    fn same_spread_frame(&mut self, spread: usize, from: usize, to: usize) -> bool {
+        let Some(project) = self.session.as_ref().map(crate::Session::project) else {
+            return false;
+        };
+        let Some(source) = project.spreads.get(spread).and_then(|s| s.frames.get(from)) else {
+            return false;
+        };
+        let Some(target) = project.spreads.get(spread).and_then(|s| s.frames.get(to)) else {
+            return self.drop_frame(from, to);
+        };
+        let transfer = target.content == FrameContent::Empty
+            && (page_of(&source.rect) != page_of(&target.rect)
+                || page_of(&source.rect).is_none()
+                || page_of(&target.rect).is_none());
+        if !transfer {
+            return self.drop_frame(from, to);
+        }
+        if project.spreads[spread].manual {
+            return self.ask_for_manual_move(
+                spread,
+                from,
+                CrossTarget::Frame { spread, frame: to },
+            );
+        }
+        let done = self.change_cross("Mover foto", |p| {
+            move_to_frame(p, (spread, from), (spread, to))?;
+            remove_photos(p, spread, &[from])
+        });
+        if done {
+            self.selected_frame = None;
+        }
+        done
+    }
+
+    fn move_to_spread(&mut self, origin: usize, from: usize, to: usize) -> bool {
+        let Some(project) = self.session.as_ref().map(crate::Session::project) else {
+            return false;
+        };
+        if project.spreads.get(origin).is_some_and(|s| s.manual) {
+            return self.ask_for_manual_move(origin, from, CrossTarget::Spread(to));
+        }
+        let label = move_label(origin, to);
+        let done = self.change_cross(&label, |p| {
+            move_to_spread(p, (origin, from), to)?;
+            remove_photos(p, origin, &[from])
+        });
+        if done {
+            self.selected_frame = None;
+        }
+        done
+    }
+
+    fn ask_for_manual_move(&mut self, origin: usize, from: usize, target: CrossTarget) -> bool {
+        let Some(project) = self.session.as_ref().map(crate::Session::project) else {
+            return false;
+        };
+        match target {
+            CrossTarget::Frame { spread, frame } => {
+                if !project
+                    .spreads
+                    .get(spread)
+                    .and_then(|s| s.frames.get(frame))
+                    .is_some_and(|f| f.content == FrameContent::Empty)
+                {
+                    return false;
+                }
+            }
+            CrossTarget::Spread(spread) => {
+                let Some(photo) = photo_at(project, origin, from) else {
+                    return false;
+                };
+                let present = spread_photos(project, spread);
+                if let Err(error) = check_room(project, spread, &present, &[photo]) {
+                    self.report(&error);
+                    return false;
+                }
+            }
+        }
+        match ask_move(self, origin, from, target) {
+            Ok(()) => false,
+            Err(error) => {
+                self.report(&error);
+                false
+            }
+        }
     }
 
     /// Uma edição que já diz onde (o rótulo cita as lâminas); a recusa vira o aviso.
@@ -133,5 +239,15 @@ impl Editor {
             self.selection.clear();
         }
         done
+    }
+}
+
+fn page_of(rect: &lamina_core::RelRect) -> Option<PageSide> {
+    if crosses_spine(rect) {
+        None
+    } else if rect.x() + rect.width() <= 0.5 {
+        Some(PageSide::Left)
+    } else {
+        Some(PageSide::Right)
     }
 }

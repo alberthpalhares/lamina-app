@@ -141,4 +141,3 @@ opt-level = 3
 inherits = "release"
 lto = "fat"
 codegen-units = 1
-

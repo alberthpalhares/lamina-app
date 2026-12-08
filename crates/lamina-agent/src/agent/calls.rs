@@ -185,7 +185,7 @@ pub struct SwapPhotos {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MovePhoto {
-    /// A lâmina e o quadro de onde a foto sai (o quadro fica vazio).
+    /// A lâmina e o quadro de onde a foto sai.
     pub lamina: usize,
     pub quadro: usize,
     /// A lâmina de destino.
@@ -193,6 +193,18 @@ pub struct MovePhoto {
     /// O quadro de destino: vazio, a foto vai para ele; com foto, as duas trocam. Sem ele, a foto
     /// entra como uma a mais e o layout do destino é refeito.
     pub para_quadro: Option<usize>,
+    /// Decisão necessária se a operação reduzir fotos numa origem diagramada à mão.
+    pub decisao_origem_manual: Option<ManualOriginChoice>,
+    /// Número da foto substituta, obrigatório com `manter_layout`.
+    pub foto_substituta: Option<u64>,
+}
+
+/// O que fazer com uma origem diagramada à mão ao reduzir a quantidade de fotos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualOriginChoice {
+    AtualizarLayout,
+    ManterLayout,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

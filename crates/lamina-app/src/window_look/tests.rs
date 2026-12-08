@@ -13,7 +13,7 @@ use super::*;
 use crate::headless::{self, Screen};
 use crate::mailbox::{self, Mailbox};
 use crate::{BuildUi, CalibrateUi, DialogFocus, ModelUi};
-use crate::{PhotoMenuUi, PresetUi, RecentsUi, RecoverUi, Type};
+use crate::{ManualChangeUi, PhotoMenuUi, PresetUi, RecentsUi, RecoverUi, Type};
 
 pub(super) const NOTEBOOK: (u32, u32) = (1366, 668);
 const SMALL: (u32, u32) = (800, 600);
@@ -122,6 +122,15 @@ pub(super) const SCREENS: &[(&str, Opener)] = &[
     ("ClearAllDialog", |_, a| run(a, Command::ClearAllPhotos)),
     ("CoverDialog", |_, a| run(a, Command::CreateCover)),
     ("ConfirmDialog", |s, _| s.app.set_show_confirm(true)),
+    ("ManualChangeDialog", |s, _| {
+        let ui = s.app.global::<ManualChangeUi>();
+        ui.set_title("Atualizar diagramação manual?".into());
+        ui.set_message("A página ficará com 2 fotos.".into());
+        ui.set_keep_label("Manter layout e substituir foto".into());
+        ui.set_photos(crate::convert::model(vec!["foto.jpg".into()]));
+        ui.set_can_replace(true);
+        ui.set_show(true);
+    }),
     ("MessageDialog", |s, _| {
         s.app
             .set_message_title("Não foi possível abrir o álbum.".into());

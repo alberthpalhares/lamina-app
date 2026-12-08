@@ -145,7 +145,10 @@ pub fn run_command(app: &Shared, command: Command) {
                 },
             );
             // Enter no álbum em branco com mais de 24 fotos não muda nada, mas avisa (spec BR).
-            if !done && command == Command::BuildFromSelection {
+            if !done
+                && (command == Command::BuildFromSelection
+                    || a.editor.manual_change_prompt().is_some())
+            {
                 a.refresh_current();
             }
             return;

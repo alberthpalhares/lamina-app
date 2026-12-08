@@ -100,7 +100,12 @@ fn zr_b2_quadro_vazio_no_modo() {
     editor.organize_click(empty, false, false);
     let menu = editor.context_menu(Some(empty));
     assert!(menu_labels(&menu).iter().any(|l| l == "Apagar quadro"));
-    assert!(editor.run(Command::ClearFrame));
+    assert!(!editor.run(Command::ClearFrame));
+    assert_eq!(
+        editor.manual_change_prompt().unwrap().kind,
+        crate::ManualChangeKind::RemoveEmptyFrames
+    );
+    assert!(editor.update_manual_layout());
     let s = editor.session().unwrap();
     assert_eq!(
         s.project().spreads[0].frames.len(),

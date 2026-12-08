@@ -46,6 +46,7 @@ mod lists;
 mod loader;
 mod look;
 mod mailbox;
+mod manual_change;
 mod models;
 mod monitor;
 mod motion;
@@ -148,6 +149,7 @@ fn connect(window: &AppWindow, app: &Shared) {
     build_album::connect(window, app);
     grid::connect(window, app);
     connect_dialogs(window, app);
+    manual_change::connect(window, app);
     band::connect(window, app);
     drops::connect(window, app);
     drag_motion::connect_motion(window, app);

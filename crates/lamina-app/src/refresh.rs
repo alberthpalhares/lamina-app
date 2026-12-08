@@ -25,6 +25,7 @@ impl App {
         let Some(w) = self.window.upgrade() else {
             return;
         };
+        crate::manual_change::refresh(self);
         w.set_has_project(self.session().is_some());
         w.set_can_save(self.editor.available(Command::Save));
         w.set_can_undo(self.editor.available(Command::Undo));

@@ -6,7 +6,7 @@ use lamina_core::{
 };
 use lamina_layout::LayoutCandidate;
 
-use crate::suggestions::{Selection, photo_of};
+use crate::suggestions::{Part, Selection, on_part, photo_of};
 
 /// Troca o layout da `part` da lâmina `index` pelo candidato: as fotos da seleção vão para os
 /// quadros do candidato (na ordem original), com o recorte no centro; o resto fica (regra 3 e 4).
@@ -55,9 +55,16 @@ pub fn apply(
             .and_then(|p| styles.iter().find(|(q, _, _)| *q == p))
             .map_or(common, |(_, b, r)| (*b, *r))
     };
+    let part = if sel.whole {
+        Part::Spread
+    } else if sel.active.left {
+        Part::Left
+    } else {
+        Part::Right
+    };
     let kept: Vec<Frame> = std::mem::take(&mut spread.frames)
         .into_iter()
-        .filter(|f| !photo_of(f).is_some_and(|p| sel.photos.contains(&p)))
+        .filter(|f| !photo_of(f).is_some_and(|p| sel.photos.contains(&p) && on_part(&f.rect, part)))
         .filter(|f| !(sel.whole && f.content == FrameContent::Empty))
         .collect();
     let new = sel.photos.iter().zip(&c.frames).map(|(photo, rect)| {

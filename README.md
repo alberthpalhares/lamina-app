@@ -375,4 +375,3 @@ como enviar relatos e sugestões em [`.github/CONTRIBUTING.md`](.github/CONTRIBU
   ([créditos](crates/lamina-app/exemplo/CREDITOS.md)).
 
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
-

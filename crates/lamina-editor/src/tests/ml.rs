@@ -1,7 +1,7 @@
 //! Fotos entre lâminas no editor (spec ML, regras 1 a 10 e 13): encher, trocar, acrescentar, um
 //! Ctrl+Z para as duas lâminas, o alvo pela geometria, o texto que nunca recebe foto, a lâmina
 //! cheia, a foto que já está no destino, a mesma lâmina, a origem vazia na tela e não no papel e
-//! a velocidade (ML-B1 a B8, B10, B14 a B16).
+//! a velocidade (ML-B1 a B8, B10, B14 a B20).
 
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,7 @@ fn with_empty_in_five() -> Editor {
 fn ml_b1_destino_vazio_enche_e_a_origem_fica_vazia() {
     let mut editor = with_empty_in_five();
     let mut before = project(&editor).clone();
+    let origin_count = spread_photos(&before, 2).len();
     let a = photo(&editor, 2, 1).unwrap();
     if let FrameContent::Photo { crop, .. } = &mut before.spreads[2].frames[1].content {
         crop.zoom = 1.6;
@@ -78,15 +79,23 @@ fn ml_b1_destino_vazio_enche_e_a_origem_fica_vazia() {
     assert_eq!(moved, a);
     assert!((crop.zoom - 1.0).abs() < 1e-9, "zoom em 1");
     assert!((crop.center_x - 0.3).abs() < 1e-9, "o centro de antes");
-    assert_eq!(content(&editor, 2, 1), FrameContent::Empty);
     let now = project(&editor);
     assert_eq!(
-        now.spreads[2].frames[1].rect,
-        before.spreads[2].frames[1].rect
+        spread_photos(now, 2).len(),
+        origin_count - 1,
+        "a origem perde uma foto"
     );
-    for (s, f) in [(2, 0), (2, 2), (2, 3), (4, 0), (4, 2), (4, 3)] {
-        assert_eq!(now.spreads[s].frames[f], before.spreads[s].frames[f]);
-    }
+    assert!(
+        now.spreads[2]
+            .frames
+            .iter()
+            .all(|f| f.content != FrameContent::Empty)
+    );
+    assert!(
+        !now.spreads[2].manual,
+        "a origem automática continua automática"
+    );
+    assert_eq!(spread_photos(now, 4).len(), 4, "a foto chegou ao destino");
     assert_eq!(last_label(&editor), "Mover foto · lâmina 3 → 5");
     assert_eq!(editor.session().unwrap().current(), 2);
 }
@@ -130,7 +139,7 @@ fn ml_b3_fora_dos_quadros_acrescenta_e_refaz_o_destino() {
     crate::edits::layout_with(&mut p, 4, &keep).unwrap();
     p.spreads[4].manual = true;
     let mut editor = editor_at(p, 2);
-    let before3 = project(&editor).spreads[2].clone();
+    let origin_count = spread_photos(project(&editor), 2).len();
     let a = photo(&editor, 2, 0).unwrap();
     assert!(editor.move_photo(0, CrossTarget::Spread(4)));
     let now = project(&editor);
@@ -148,9 +157,15 @@ fn ml_b3_fora_dos_quadros_acrescenta_e_refaz_o_destino() {
             .any(|f| matches!(f.content, FrameContent::Text(_)))
     );
     let three = &now.spreads[2];
-    assert_eq!(three.frames[0].content, FrameContent::Empty);
-    assert_eq!(three.frames[1..], before3.frames[1..]);
-    assert_eq!(three.manual, before3.manual);
+    assert_eq!(spread_photos(now, 2).len(), origin_count - 1);
+    assert!(
+        three
+            .frames
+            .iter()
+            .all(|f| f.content != FrameContent::Empty)
+    );
+    assert!(!three.manual, "a origem automática continua automática");
+    assert_eq!(spread_photos(now, 4).len(), 4);
     assert_eq!(last_label(&editor), "Mover foto · lâmina 3 → 5");
 }
 
@@ -346,33 +361,185 @@ fn ml_b8_foto_que_ja_esta_no_destino() {
 
 #[test]
 fn ml_b10_na_mesma_lamina_como_hoje() {
-    let mut p = album(4);
-    p.spreads[2].frames[3].content = FrameContent::Empty;
-    let mut editor = editor_at(p, 2);
-    let (a, b) = (photo(&editor, 2, 0).unwrap(), photo(&editor, 2, 1).unwrap());
+    let (mut p, _) = super::fq_apagar::two_pages();
+    let (a, b) = (photo_id(&p, 1, 0), photo_id(&p, 1, 1));
+    p.spreads[1].frames[2].content = FrameContent::Empty;
+    let target_rect = p.spreads[1].frames[2].rect;
+    let mut editor = editor_at(p, 1);
     assert!(editor.move_photo(
         0,
         CrossTarget::Frame {
-            spread: 2,
+            spread: 1,
             frame: 1
         }
     ));
-    assert_eq!(
-        (photo(&editor, 2, 0), photo(&editor, 2, 1)),
-        (Some(b), Some(a))
-    );
+    assert_eq!((photo(&editor, 1, 0), photo(&editor, 1, 1)), (b, a));
+    let moved = photo(&editor, 1, 1).unwrap();
     assert!(editor.move_photo(
         1,
         CrossTarget::Frame {
-            spread: 2,
-            frame: 3
+            spread: 1,
+            frame: 2
         }
     ));
-    assert_eq!(photo(&editor, 2, 3), Some(a));
-    assert_eq!(content(&editor, 2, 1), FrameContent::Empty);
+    assert!(
+        project(&editor).spreads[1]
+            .frames
+            .iter()
+            .any(|frame| frame.rect == target_rect
+                && matches!(frame.content, FrameContent::Photo { photo, .. } if photo == moved))
+    );
+    assert_eq!(spread_photos(project(&editor), 1).len(), 3);
+    assert!(
+        project(&editor).spreads[1]
+            .frames
+            .iter()
+            .all(|f| f.content != FrameContent::Empty)
+    );
     let before = project(&editor).clone();
-    assert!(!editor.move_photo(0, CrossTarget::Spread(2)));
+    assert!(!editor.move_photo(0, CrossTarget::Spread(1)));
     assert_eq!(project(&editor).spreads, before.spreads);
+}
+
+fn photo_id(project: &Project, spread: usize, frame: usize) -> Option<PhotoId> {
+    match project.spreads[spread].frames[frame].content {
+        FrameContent::Photo { photo, .. } => Some(photo),
+        _ => None,
+    }
+}
+
+fn manual_source() -> Project {
+    let mut project = album(6);
+    project.spreads[2].manual = true;
+    project
+}
+
+#[test]
+fn ml_b17_atualizar_origem_manual() {
+    let original_project = manual_source();
+    let before = original_project.clone();
+    let origin_count = spread_photos(&original_project, 2).len();
+    let destination_count = spread_photos(&original_project, 4).len();
+    let moved = photo_id(&original_project, 2, 0).unwrap();
+    let mut editor = editor_at(original_project, 2);
+    assert!(!editor.move_photo(0, CrossTarget::Spread(4)));
+    assert_eq!(
+        editor.manual_change_prompt().unwrap().kind,
+        crate::ManualChangeKind::MovePhoto
+    );
+    assert_eq!(
+        project(&editor),
+        &before,
+        "a pergunta ainda não edita o álbum"
+    );
+    assert!(editor.update_manual_layout());
+    let now = project(&editor);
+    assert_eq!(spread_photos(now, 2).len(), origin_count - 1);
+    assert_eq!(spread_photos(now, 4).len(), destination_count + 1);
+    assert!(
+        now.spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
+    assert!(!now.spreads[2].manual);
+    assert!(spread_photos(now, 4).contains(&moved));
+    assert!(editor.run(Command::Undo));
+    assert_eq!(project(&editor).spreads, before.spreads);
+}
+
+#[test]
+fn ml_b18_manter_origem_manual_com_foto_substituta() {
+    let mut original_project = manual_source();
+    let replacement = original_project.add_photo("substituta.jpg", H.0, H.1);
+    original_project.spreads[4].frames[0].content = FrameContent::Empty;
+    let frame = original_project.spreads[2].frames[0].clone();
+    let moved = photo_id(&original_project, 2, 0).unwrap();
+    let mut editor = editor_at(original_project, 2);
+    assert!(!editor.move_photo(
+        0,
+        CrossTarget::Frame {
+            spread: 4,
+            frame: 0
+        }
+    ));
+    assert!(editor.begin_manual_replacement());
+    assert!(
+        editor
+            .manual_change_options()
+            .iter()
+            .any(|option| option.id == replacement)
+    );
+    assert!(editor.accept_manual_replacement(replacement));
+    let now = project(&editor);
+    let source_frame = now.spreads[2]
+        .frames
+        .iter()
+        .find(|f| f.id == frame.id)
+        .unwrap();
+    assert_eq!(source_frame.rect, frame.rect);
+    assert!(
+        matches!(source_frame.content, FrameContent::Photo { photo, .. } if photo == replacement)
+    );
+    assert!(now.spreads[2].manual);
+    assert!(spread_photos(now, 4).contains(&moved));
+    assert!(editor.run(Command::Undo));
+    assert!(editor.run(Command::Redo));
+    assert!(
+        matches!(project(&editor).spreads[2].frames.iter().find(|f| f.id == frame.id).unwrap().content, FrameContent::Photo { photo, .. } if photo == replacement)
+    );
+}
+
+#[test]
+fn ml_b19_cancelar_alerta_ou_escolha_manual_nao_muda_o_album() {
+    let original_project = manual_source();
+    let mut editor = editor_at(original_project.clone(), 2);
+    let history = editor.session().unwrap().history_list().steps.len();
+    assert!(!editor.move_photo(0, CrossTarget::Spread(4)));
+    assert!(editor.cancel_manual_change());
+    assert_eq!(project(&editor), &original_project);
+    assert_eq!(
+        editor.session().unwrap().history_list().steps.len(),
+        history
+    );
+
+    assert!(!editor.move_photo(0, CrossTarget::Spread(4)));
+    assert!(editor.begin_manual_replacement());
+    assert!(editor.cancel_manual_change());
+    assert_eq!(project(&editor), &original_project);
+    assert_eq!(
+        editor.session().unwrap().history_list().steps.len(),
+        history
+    );
+}
+
+#[test]
+fn ml_b20_repeticao_e_foto_sobre_a_lombada_preservam_o_album() {
+    let mut repeated = album(6);
+    let duplicate = photo_id(&repeated, 2, 0).unwrap();
+    repeated.spreads[2].frames[1].content = FrameContent::Photo {
+        photo: duplicate,
+        crop: Default::default(),
+    };
+    let mut editor = editor_at(repeated, 2);
+    assert!(editor.move_photo(0, CrossTarget::Spread(4)));
+    assert!(spread_photos(project(&editor), 2).contains(&duplicate));
+    assert!(spread_photos(project(&editor), 4).contains(&duplicate));
+
+    let mut crossing = album(6);
+    let through_spine = photo_id(&crossing, 2, 3).unwrap();
+    crossing.spreads[2].frames[3].rect = RelRect::new(0.4, 0.2, 0.3, 0.5).unwrap();
+    let mut editor = editor_at(crossing, 2);
+    let moved = photo_id(project(&editor), 2, 0).unwrap();
+    assert!(editor.move_photo(0, CrossTarget::Spread(4)));
+    assert!(spread_photos(project(&editor), 2).contains(&through_spine));
+    assert!(spread_photos(project(&editor), 4).contains(&moved));
+    assert!(
+        project(&editor).spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
 }
 
 #[test]

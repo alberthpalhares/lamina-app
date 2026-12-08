@@ -151,18 +151,51 @@ impl Editor {
 
     /// ↓ e ↑: a opção seguinte (ou anterior) da lâmina inteira; no fim volta ao começo (regra 3).
     pub(super) fn step(&mut self, forward: bool) -> bool {
+        // As setas sempre percorrem os layouts da lâmina; a seleção do navegador só alimenta as
+        // opções mostradas ao montar ou aplicar um layout por clique/Enter (TL-B17).
+        let selected = std::mem::take(&mut self.selection);
         let panel = self.panel(Part::Spread);
         let n = panel.options.len();
         if n == 0 {
+            self.selection = selected;
             return false;
         }
         let target = match (panel.in_use, forward) {
-            (Some(p), true) => (p + 1) % n,
-            (Some(p), false) => (p + n - 1) % n,
-            (None, true) => 0,
-            (None, false) => n - 1,
+            (Some(current), direction) => {
+                let Some(selection) = panel.selection.as_ref() else {
+                    self.selection = selected;
+                    return false;
+                };
+                let Some(session) = self.session.as_ref() else {
+                    self.selection = selected;
+                    return false;
+                };
+                let project = session.project();
+                (1..n).find_map(|step| {
+                    let candidate = if direction {
+                        (current + step) % n
+                    } else {
+                        (current + n - (step % n)) % n
+                    };
+                    (!is_in_use(
+                        project,
+                        session.current(),
+                        selection,
+                        &panel.options[candidate],
+                    ))
+                    .then_some(candidate)
+                })
+            }
+            (None, true) => Some(0),
+            (None, false) => Some(n - 1),
         };
-        self.choose_option(Part::Spread, target)
+        let Some(target) = target else {
+            self.selection = selected;
+            return false;
+        };
+        let changed = self.choose_option(Part::Spread, target);
+        self.selection = selected;
+        changed
     }
 
     pub(super) fn can_mirror(&self) -> bool {

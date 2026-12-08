@@ -342,11 +342,22 @@ fn tx_b11_delete_e_novo_quadro_de_foto() {
         rect_of(&editor, frame).width.get(),
         page.width.get() / 3.0
     ));
-    // Delete no quadro vazio apaga o quadro, e a lâmina fica à mão.
-    assert!(editor.run(Command::ClearFrame));
+    // Apagar o quadro que foi criado à mão pede decisão; Atualizar refaz a página.
+    assert!(!editor.run(Command::ClearFrame));
+    assert_eq!(
+        editor.manual_change_prompt().unwrap().kind,
+        crate::ManualChangeKind::RemoveEmptyFrames
+    );
+    assert!(editor.update_manual_layout());
     let (p, _) = current(&editor);
     assert_eq!(p.spreads[0].frames.len(), n - 1);
-    assert!(p.spreads[0].manual);
+    assert!(!p.spreads[0].manual);
+    assert!(
+        p.spreads[0]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
     // Delete num texto apaga o texto.
     editor.new_text(None);
     assert!(editor.run(Command::ClearFrame));

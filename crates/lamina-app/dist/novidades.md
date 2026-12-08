@@ -18,8 +18,12 @@ todo item com `video` ou `fixada` precisa dela.
 
 ## [0.1.0-beta.10.3] - 2026-12-07
 
-Esta versão conclui melhorias de desempenho e corrige a retomada das miniaturas depois da abertura de um álbum.
+Esta versão conclui melhorias de desempenho, reorganiza páginas ao mover fotos e corrige a navegação dos layouts.
 
+- **A página acompanha as fotos.** Ao mover uma foto sem troca, o Lamina remove o quadro da origem e reorganiza a página para a quantidade restante, sem deixar placeholder. Se a diagramação foi feita à mão, você escolhe entre atualizar o layout ou manter o desenho e substituir a foto. Experimente: mova uma foto para a página vizinha e observe a origem se ajustar.
+  <!-- tipo: correção -->
+- **As setas percorrem os layouts.** ↑ e ↓ continuam trocando as opções depois que a origem se reorganiza, mesmo com fotos selecionadas no navegador. Experimente: mova uma foto sem troca e pressione ↓ para avançar pelos layouts.
+  <!-- tipo: correção -->
 - **Importação ajustada ao computador.** O Lamina aumenta o trabalho simultâneo quando há mais núcleos e memória disponível, com um teto de 1,1 GB de Working Set; em computadores mais modestos, reduz o lote para preservar a memória. Experimente: importe uma pasta grande e continue usando o computador durante o preparo.
   <!-- tipo: melhoria -->
 - **Miniaturas que terminam de carregar.** Se uma miniatura falha enquanto o Lamina ainda prepara o álbum, ele espera essa primeira leva acabar e tenta de novo uma vez. Uma foto ilegível não deixa as tentativas se repetirem sem parar. Experimente: abra um álbum com muitas fotos e veja as miniaturas aparecerem conforme ficam prontas.

@@ -8,7 +8,8 @@ use lamina_core::{Frame, FrameContent, FrameId, Mm, Project, Rect, SpreadId};
 use super::Editor;
 use crate::EditorError;
 use crate::edits::remove_photos;
-use crate::hand::{fit_rect, remove_frame};
+use crate::hand::fit_rect;
+use crate::removing::remove_empty_frames;
 
 /// Quanto o colado na mesma lâmina sai deslocado, em mm (regra 12).
 pub const PASTE_SHIFT_MM: f64 = 5.0;
@@ -149,6 +150,16 @@ impl Editor {
             .collect();
         if !photos.is_empty() {
             let label = counted("Tirar", PHOTOS, photos.len());
+            let Some(session) = self.session.as_ref() else {
+                return false;
+            };
+            let index = session.current();
+            if session.project().spreads[index].manual {
+                if let Err(error) = super::manual_change::ask_remove_photos(self, index, &photos) {
+                    self.report(&error);
+                }
+                return false;
+            }
             let done = self.change(&label, |p, i| remove_photos(p, i, &photos));
             if done {
                 self.clear_frames();
@@ -156,9 +167,20 @@ impl Editor {
             return done;
         }
         let label = counted("Apagar", FRAMES, frames.len());
-        let done = self.change(&label, |p, i| {
-            frames.iter().rev().try_for_each(|f| remove_frame(p, i, *f))
-        });
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let index = session.current();
+        let has_empty = picked
+            .iter()
+            .any(|frame| frame.content == FrameContent::Empty);
+        if session.project().spreads[index].manual && has_empty {
+            if let Err(error) = super::manual_change::ask_remove_frames(self, index, &frames) {
+                self.report(&error);
+            }
+            return false;
+        }
+        let done = self.change(&label, |p, i| remove_empty_frames(p, i, &frames));
         if done {
             self.clear_frames();
         }

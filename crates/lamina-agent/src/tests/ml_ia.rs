@@ -1,6 +1,6 @@
 //! Fotos entre lâminas pela IA e na tela (spec ML, regras 13 e 14): `trocar_fotos` com
 //! `lamina_b`, `mover_foto`, a mesma sequência pela janela e pela IA gravando o mesmo arquivo, e o
-//! quadro de origem vazio na tela e não no papel (ML-B12 a ML-B14).
+//! quadro de origem removido e decisões para uma origem manual (ML-B12 a ML-B14 e ML-B21).
 
 use lamina_core::{FrameContent, Project};
 use serde_json::json;
@@ -9,7 +9,6 @@ use super::common::Base;
 use super::ia_common::{Lab, album_project};
 use crate::agent::ToolError;
 use crate::editor::CrossTarget;
-use crate::edits::spread_photos;
 use crate::motion::Tier;
 use crate::{Editor, ImageSize, RollSource, export_project, render_spread_image};
 
@@ -67,7 +66,17 @@ fn ml_b13_ia_move_uma_foto_e_grava_o_mesmo_arquivo_que_a_janela() {
         json!({ "lamina": 3, "quadro": 2, "para_lamina": 5, "para_quadro": 2 }),
     );
     assert_eq!(photo_at(lab.project(), 4, 1), a);
-    assert_eq!(photo_at(lab.project(), 2, 1), None);
+    assert!(
+        lab.project().spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
+    assert!(
+        lamina_editor::edits::spread_photos(lab.project(), 2)
+            .iter()
+            .all(|photo| Some(photo.get()) != a)
+    );
     lab.ok(
         "mover_foto",
         json!({ "lamina": 3, "quadro": 1, "para_lamina": 5 }),
@@ -81,23 +90,33 @@ fn ml_b13_ia_move_uma_foto_e_grava_o_mesmo_arquivo_que_a_janela() {
         ]
     );
     let before = lab.project().clone();
+    // Uma origem vazia continua sendo recusada, sem alterar o álbum.
+    lab.editor
+        .session_mut()
+        .unwrap()
+        .edit("Esvaziar", |p| crate::edits::clear_frame(p, 2, 0))
+        .unwrap();
+    let empty_before = lab.project().clone();
     let empty = lab
         .call(
             "mover_foto",
-            json!({ "lamina": 3, "quadro": 2, "para_lamina": 5 }),
+            json!({ "lamina": 3, "quadro": 1, "para_lamina": 5 }),
         )
         .unwrap_err();
     assert!(matches!(
         empty,
         ToolError::NothingToMove {
             spread: 3,
-            frame: 2
+            frame: 1
         }
     ));
     assert_eq!(
         empty.to_string(),
-        "O quadro 2 da lâmina 3 está vazio; não há foto para mover."
+        "O quadro 1 da lâmina 3 está vazio; não há foto para mover."
     );
+    assert_eq!(lab.project(), &empty_before, "a recusa preserva o álbum");
+    lab.ok("desfazer", json!({}));
+    assert_eq!(lab.project(), &before, "o fixture volta ao estado original");
     // Um texto na lâmina 3 não sai do lugar.
     lab.ok(
         "adicionar_texto",
@@ -149,10 +168,22 @@ fn ml_b14_origem_vazia_na_tela_e_nao_no_papel() {
     let mut editor = Editor::new();
     editor.adopt(album_project(&base));
     editor.go_to_spread(2);
+    let source = editor.session().unwrap().project().spreads[2].frames[1].id;
     assert!(editor.move_photo(1, CrossTarget::Spread(4)));
     let moved = editor.session().unwrap().project().clone();
-    assert_eq!(moved.spreads[2].frames[1].content, FrameContent::Empty);
-    // Na vista, o quadro vazio (o X é da janela); na pré-impressão, o aviso de quadro vazio.
+    assert!(
+        moved.spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.id != source)
+    );
+    assert!(
+        moved.spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
+    // Na vista e na exportação, a origem tem o novo layout e nenhum quadro vazio.
     let view = crate::spread_view(
         &moved,
         2,
@@ -164,29 +195,30 @@ fn ml_b14_origem_vazia_na_tela_e_nao_no_papel() {
         &[],
     )
     .unwrap();
-    assert!(matches!(view.frames[1].kind, crate::FrameKind::Empty));
+    assert!(
+        view.frames
+            .iter()
+            .all(|frame| !matches!(frame.kind, crate::FrameKind::Empty))
+    );
     let warnings = editor.session().unwrap().warnings_for(2);
     assert!(
-        warnings.iter().any(|w| w.to_string().contains("vazio")),
+        warnings.iter().all(|w| !w.to_string().contains("vazio")),
         "{warnings:?}"
     );
-    // Na imagem do rolo, o X (o meio do quadro mais claro que o cinza).
+    // A miniatura do rolo renderiza a origem refluída, sem X de placeholder.
     let source = RollSource::new(&moved, 2, &base.cache(), Tier::Small);
     let size = ImageSize {
         width: 384,
         shown: 384.0,
     };
     render_spread_image(&moved, (2, size), &source, &[]).unwrap();
-    // A exportação é igual à de um álbum em que o mesmo quadro foi esvaziado com Delete.
-    let mut deleted = album_project(&base);
-    let a = spread_photos(&deleted, 2)[1];
-    deleted.spreads[2].frames[1].content = FrameContent::Empty;
-    let mut five = spread_photos(&deleted, 4);
-    five.push(a);
-    crate::edits::layout_with(&mut deleted, 4, &five).unwrap();
+    // A exportação contém a mesma composição de uma remoção seguida de reflow da origem.
+    let mut expected = album_project(&base);
+    crate::edits_cross::move_to_spread(&mut expected, (2, 1), 4).unwrap();
+    lamina_editor::edits::remove_photos(&mut expected, 2, &[1]).unwrap();
     let options = lamina_export::ExportOptions::default();
     let one = export_project(&moved, &base.path("a"), &options, &|_, _| {}).unwrap();
-    let two = export_project(&deleted, &base.path("b"), &options, &|_, _| {}).unwrap();
+    let two = export_project(&expected, &base.path("b"), &options, &|_, _| {}).unwrap();
     let read = |r: &lamina_export::ExportReport| {
         r.files
             .iter()
@@ -194,4 +226,92 @@ fn ml_b14_origem_vazia_na_tela_e_nao_no_papel() {
             .collect::<Vec<_>>()
     };
     assert_eq!(read(&one), read(&two));
+}
+
+#[test]
+fn ml_b21_ia_pede_decisao_para_origem_manual() {
+    let base = Base::with_photos(30, (600, 400));
+    let (mut update, _) = Lab::opened(&base, false);
+    update
+        .editor
+        .session_mut()
+        .unwrap()
+        .edit("Manual", |p| {
+            p.spreads[2].manual = true;
+            Ok::<(), lamina_editor::EditorError>(())
+        })
+        .unwrap();
+    let before = update.project().clone();
+    let missing = update
+        .call(
+            "mover_foto",
+            json!({ "lamina": 3, "quadro": 1, "para_lamina": 5 }),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        missing,
+        ToolError::ManualOriginChoiceRequired { spread: 3 }
+    ));
+    assert_eq!(update.project(), &before);
+    update.ok(
+        "mover_foto",
+        json!({
+            "lamina": 3,
+            "quadro": 1,
+            "para_lamina": 5,
+            "decisao_origem_manual": "atualizar_layout"
+        }),
+    );
+    assert!(
+        update.project().spreads[2]
+            .frames
+            .iter()
+            .all(|frame| frame.content != FrameContent::Empty)
+    );
+    assert!(!update.project().spreads[2].manual);
+
+    let (mut keep, _) = Lab::opened(&base, false);
+    keep.editor
+        .session_mut()
+        .unwrap()
+        .edit("Manual", |p| {
+            p.spreads[2].manual = true;
+            Ok::<(), lamina_editor::EditorError>(())
+        })
+        .unwrap();
+    let old_frame = keep.project().spreads[2].frames[0].clone();
+    let moved = photo_at(keep.project(), 2, 0).unwrap();
+    let replacement = keep
+        .project()
+        .photos
+        .iter()
+        .find(|photo| photo.id.get() != moved)
+        .unwrap()
+        .id
+        .get();
+    keep.ok(
+        "mover_foto",
+        json!({
+            "lamina": 3,
+            "quadro": 1,
+            "para_lamina": 5,
+            "decisao_origem_manual": "manter_layout",
+            "foto_substituta": replacement
+        }),
+    );
+    let source = keep.project().spreads[2]
+        .frames
+        .iter()
+        .find(|frame| frame.id == old_frame.id)
+        .unwrap();
+    assert_eq!(source.rect, old_frame.rect);
+    assert!(
+        matches!(source.content, FrameContent::Photo { photo, .. } if photo.get() == replacement)
+    );
+    assert!(keep.project().spreads[2].manual);
+    assert!(
+        lamina_editor::edits::spread_photos(keep.project(), 4)
+            .iter()
+            .any(|photo| photo.get() == moved)
+    );
 }

@@ -72,6 +72,48 @@ fn eg_b18_delete_em_camadas() {
 }
 
 #[test]
+fn eg_b25_apagar_quadros_vazios_manualmente_pede_substitutas() {
+    let mut project = album_mm(&[(20.0, 40.0, 40.0, 50.0), (80.0, 60.0, 50.0, 70.0)]);
+    project.spreads[1].manual = true;
+    project.spreads[1].frames[0].content = FrameContent::Empty;
+    project.spreads[1].frames[1].content = FrameContent::Empty;
+    let rects: Vec<_> = project.spreads[1].frames.iter().map(|f| f.rect).collect();
+    let mut editor = editor_at(project, 1);
+    assert!(editor.run(Command::Organize));
+    editor.organize_click(0, false, false);
+    editor.organize_click(1, true, false);
+    assert!(!editor.run(Command::ClearFrame));
+    assert_eq!(editor.manual_change_prompt().unwrap().replacement_total, 2);
+    let before = editor.session().unwrap().project().clone();
+    assert!(editor.begin_manual_replacement());
+    let first = editor.manual_change_options()[0].id;
+    assert!(
+        !editor.accept_manual_replacement(first),
+        "ainda falta escolher uma foto"
+    );
+    let second = editor.manual_change_options()[0].id;
+    assert_ne!(first, second);
+    assert!(editor.accept_manual_replacement(second));
+    let now = &editor.session().unwrap().project().spreads[1];
+    assert!(now.manual);
+    assert!(now.frames.iter().all(|f| f.content != FrameContent::Empty));
+    for rect in rects {
+        assert!(
+            now.frames
+                .iter()
+                .any(|frame| frame.rect == rect
+                    && matches!(frame.content, FrameContent::Photo { .. }))
+        );
+    }
+    assert!(editor.selected_frames().is_empty());
+    assert!(editor.run(Command::Undo));
+    assert_eq!(
+        editor.session().unwrap().project().spreads[1],
+        before.spreads[1]
+    );
+}
+
+#[test]
 fn eg_b19_copiar_e_colar() {
     let mut editor = two_photos_and_text();
     editor.organize_click(0, false, false);

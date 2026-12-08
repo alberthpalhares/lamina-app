@@ -8,6 +8,7 @@ use crate::hand::{
     add_empty_frame, add_frame_at, add_text, page_for, photo_page_for, remove_frame, reorder,
 };
 use crate::hand_click::{is_click, sized_at, text_at};
+use crate::removing::remove_empty_frames;
 
 impl Editor {
     /// T: texto novo na página pedida (a do mouse), selecionado (regra 11).
@@ -102,7 +103,28 @@ impl Editor {
         let Some(frame) = self.selected_frame else {
             return false;
         };
-        let done = self.change("Apagar quadro", |p, i| remove_frame(p, i, frame));
+        let Some(content) = self.selected_content().cloned() else {
+            return false;
+        };
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let index = session.current();
+        let done = match content {
+            FrameContent::Empty => {
+                if session.project().spreads[index].manual {
+                    if let Err(error) =
+                        super::manual_change::ask_remove_frames(self, index, &[frame])
+                    {
+                        self.report(&error);
+                    }
+                    false
+                } else {
+                    self.change("Apagar quadro", |p, i| remove_empty_frames(p, i, &[frame]))
+                }
+            }
+            _ => self.change("Apagar quadro", |p, i| remove_frame(p, i, frame)),
+        };
         if done {
             self.selected_frame = None;
         }

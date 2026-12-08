@@ -136,7 +136,8 @@ pub use commands::{Command, Menu};
 pub use editor::models::{ModelRowInfo, model_rows};
 pub use editor::{
     CrossTarget, DropPlace, Editor, LEARNED_QUESTION, LEARNED_QUESTION_DETAIL, Leave,
-    MAX_ALBUM_NAME, NOTHING_LEARNED, Panel, TextChange, clean_album_name,
+    MAX_ALBUM_NAME, ManualChangeKind, ManualChangePrompt, NOTHING_LEARNED, Panel, TextChange,
+    clean_album_name,
 };
 pub use error::EditorError;
 pub use error_log::ErrorLog;

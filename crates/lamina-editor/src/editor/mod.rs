@@ -38,6 +38,7 @@ mod hand_frames;
 mod layouts;
 mod learning;
 mod leave_album;
+mod manual_change;
 pub mod models;
 mod mounting;
 mod moving;
@@ -69,6 +70,7 @@ pub use dropping::DropPlace;
 pub use group_fields::{Field, GROUP_NOT_A_NUMBER};
 pub use layouts::Panel;
 pub use learning::{LEARNED_QUESTION, LEARNED_QUESTION_DETAIL, NOTHING_LEARNED};
+pub use manual_change::{ManualChangeKind, ManualChangePrompt};
 pub use moving::CrossTarget;
 pub use neutral::AdjustControl;
 pub use organize::{DoubleClick, PaletteTool, SidePanel};
@@ -148,6 +150,8 @@ pub struct Editor {
     group: Option<group_gesture::GroupGesture>,
     /// A área de cópia do modo organizar (spec EG, regra 12); não vai para o arquivo.
     clipboard: Option<clipboard::Clip>,
+    /// A decisão pendente antes de reduzir fotos numa diagramação manual (spec ML/FQ/EG).
+    manual_change: Option<manual_change::PendingManualChange>,
     /// O pedido do painel temporário (spec JE, regra 5); some sozinho quando acaba.
     panel_need: std::cell::Cell<Option<panel_need::PanelNeed>>,
     /// A faixa de layouts e a prévia na lâmina (spec FL); não vão para o arquivo.
@@ -217,6 +221,7 @@ impl Editor {
             organize: organize::Organizing::default(),
             group: None,
             clipboard: None,
+            manual_change: None,
             panel_need: std::cell::Cell::new(None),
             band: band::BandState::default(),
             view: ViewArea {

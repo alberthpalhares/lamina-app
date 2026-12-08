@@ -104,6 +104,18 @@ pub enum ToolError {
     /// Mover a foto de um quadro vazio (spec ML, regra 14).
     #[error("O quadro {frame} da lâmina {spread} está vazio; não há foto para mover.")]
     NothingToMove { spread: usize, frame: usize },
+    #[error(
+        "A origem da lâmina {spread} foi diagramada à mão. Informe decisao_origem_manual como atualizar_layout ou manter_layout; para manter, informe foto_substituta."
+    )]
+    ManualOriginChoiceRequired { spread: usize },
+    #[error("Para manter o layout manual, informe uma foto_substituta do álbum.")]
+    ManualReplacementRequired,
+    #[error("foto_substituta só pode ser usada com decisao_origem_manual: manter_layout.")]
+    UnexpectedManualReplacement,
+    #[error("decisao_origem_manual só se aplica a uma origem diagramada à mão.")]
+    UnexpectedManualOriginChoice,
+    #[error("Escolha uma foto diferente da que está sendo movida como foto_substituta.")]
+    SameManualReplacement,
     #[error("A posição vai de 1 a {0}.")]
     BadPosition(usize),
     #[error("O álbum precisa de pelo menos uma lâmina.")]

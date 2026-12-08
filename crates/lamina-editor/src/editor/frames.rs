@@ -143,6 +143,16 @@ impl Editor {
         let Some(frame) = self.selected_frame else {
             return false;
         };
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let index = session.current();
+        if session.project().spreads[index].manual {
+            if let Err(error) = super::manual_change::ask_remove_photos(self, index, &[frame]) {
+                self.report(&error);
+            }
+            return false;
+        }
         let done = self.change("Tirar foto", |p, i| remove_photos(p, i, &[frame]));
         if done {
             self.selected_frame = None;
